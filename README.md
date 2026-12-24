@@ -25,7 +25,7 @@ venv/bin/pip install -r orca_film/requirements.txt    # includes Blender as a mo
 venv/bin/python orca_film/make_film.py film.mp4
 ```
 
-It renders on the CPU (about 1–2 hours on 4 cores) and can be interrupted and
+It renders on the CPU (about 3 hours on 4 cores) and can be interrupted and
 resumed. `ORCA_SCALE=0.25` gives a quick preview.
 
 ## How it works
