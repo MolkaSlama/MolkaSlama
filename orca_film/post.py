@@ -128,8 +128,8 @@ def finish(img, z, meta, shot, f, seed=0):
         a /= a.std()
         rows = np.linspace(0, 150, h) + 268 - f * 7.5                     # slides downwards
         a = map_coordinates(a, [np.repeat(rows[:, None], w, 1), np.repeat(np.linspace(2, 237, w)[None], h, 0)], order=1)
-        gy, gx = np.gradient(gaussian_filter(a, 6 * w / 1920))
-        s = k * 3200 * (w / 1920) ** 2
+        gy, gx = np.gradient(gaussian_filter(a, 10 * w / 1920))
+        s = k * 2300 * (w / 1920) ** 2
         img = np.stack([map_coordinates(img[..., c], [y + gy * s * .6, x + gx * s], order=1, mode="nearest") for c in range(3)], -1)
     img = bloom(img)
     e, sat, lift, gain = GRADE[shot]
