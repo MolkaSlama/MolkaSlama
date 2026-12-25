@@ -33,7 +33,7 @@ s.cycles.sample_clamp_indirect = 12
 s.cycles.sample_clamp_direct = 40
 s.cycles.caustics_reflective = s.cycles.caustics_refractive = False
 s.render.use_motion_blur = True
-s.render.motion_blur_shutter = .45
+s.render.motion_blur_shutter = .32
 s.render.use_persistent_data = bool(a.persist)
 s.render.resolution_x, s.render.resolution_y = int(W * a.scale), int(H * a.scale) // 2 * 2
 if a.threads:

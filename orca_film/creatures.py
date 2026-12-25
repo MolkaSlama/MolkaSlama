@@ -158,6 +158,39 @@ def rock_material(fog, tint, light=(.30, .29, .25), dark=(.05, .06, .055), extra
     return m
 
 
+def ice_sheet(fog, z0=0.0, x=(-32, 32), y=(-14, 80), step=.13):
+    """Underside of the pack: light glows through thin ice, floes hang down as
+    lumpy keels, and the leads between them are open to the surface."""
+    from ocean import ice_field, ICE_TILE
+    op, th = ice_field()
+    n = op.shape[0]
+    gx, gy = np.meshgrid(np.arange(*x, step), np.arange(*y, step), indexing="ij")
+    at = lambda A, o=1: map_coordinates(A, [(gx / ICE_TILE % 1) * n - .5, (gy / ICE_TILE % 1) * n - .5], order=o, mode="grid-wrap")
+    F1, F2 = fbm(1024, 2.6, 71), fbm(1024, 2.0, 72)
+    s1 = map_coordinates(F1, [(gx * 21) % 1024, (gy * 21) % 1024], order=1, mode="grid-wrap")
+    s2 = map_coordinates(F2, [(gx * 47) % 1024, (gy * 47) % 1024], order=1, mode="grid-wrap")
+    O, T = at(op), at(th)
+    T = T + (.13 * s1 + .035 * s2) * smooth(0, .6, T)
+    z = z0 + .25 - (T + .25) * (1 - smooth(.35, .9, O))
+    f = grid_faces(*gx.shape)
+    f = f[O.ravel()[f].min(1) < .93][:, ::-1]
+    m, N = material("ice")
+    pos = N.n("ShaderNodeNewGeometry", out="Position")
+    t = N.attr("thick")
+    fine = N.noise(pos, 3.5, 7, .62)
+    k = N.m("EXPONENT", N.m("MULTIPLY", N.m("ADD", t, N.m("MULTIPLY", N.m("SUBTRACT", fine, .5), .9)), -.95))
+    glow = N.v("SCALE", N.mix(k, (.030, .150, .215), (.42, .86, .88)), scale=N.m("MULTIPLY", N.m("ADD", N.m("MULTIPLY", k, 1.35), .05), .62))
+    alg = N.m("MULTIPLY", N.step(.52, .72, N.noise(pos, .45, 5, .6)), .35)         # ice algae
+    col = N.mix(alg, (.55, .68, .70), (.24, .25, .13))
+    h = N.m("ADD", N.noise(pos, 6, 6, .6), N.m("MULTIPLY", N.noise(pos, 1.4, 3), 2))
+    b = N.n("ShaderNodeBsdfPrincipled", {"Base Color": col, "Roughness": .7, "Specular IOR Level": .1, "Normal": N.bump(h, .6, .09)})
+    output(N, fog(N, N.n("ShaderNodeAddShader", {0: b, 1: N.emit(glow)})))
+    o = mesh_obj("ice", np.stack([gx, gy, z], -1).reshape(-1, 3), f, m)
+    set_attr(o, "thick", T)
+    o.visible_shadow = False                                      # shadows come from the ice-shaped light mask
+    return o
+
+
 def rocks(name, places, mat, seed=0, sub=5):
     """Craggy boulders: displaced icospheres. places: (x, y, z, radius, zscale)."""
     from mathutils import noise, Vector

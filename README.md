@@ -9,10 +9,10 @@ all computed by the scripts in `orca_film/`.
 
 | Time | Shot | What happens |
 |---|---|---|
-| 0:00 | The eye | An orca's eye opens, blinks, and we dive into the pupil |
+| 0:00 | The eye | An orca appears out of the haze, comes alongside and looks at us; we drift into its eye |
 | 0:04 | The pod | Its eyelids open: mother and calf on the left, the bull surges past on the right |
 | 0:10 | The hunt | Through the kelp forest and a bursting school of herring |
-| 0:14 | Echolocation | Darkness; three sonar pulses draw the canyon, the fish and the pod |
+| 0:14 | Under the ice | The family crosses beneath the pack ice, sunlight falling through the leads |
 | 0:18 | The rise | Racing up to the light |
 | 0:20 | The breach | Out into a golden evening, the bull leaping in front of the sun |
 | 0:24 | The plunge | Back into the blue with the family; the eyes close |
@@ -35,9 +35,9 @@ resumed. `ORCA_SCALE=0.25` gives a quick preview.
 | `common.py` | Timeline, mesh and shader-node helpers |
 | `orca.py` | Orca anatomy lofted from body-section curves, markings, swimming motion |
 | `ocean.py` | Ray-traced caustics, waves, underwater fog and colour absorption, bubbles |
-| `creatures.py` | Fish schools, kelp, rocks, terrain |
+| `creatures.py` | Fish schools, kelp, rocks, pack ice |
 | `shots.py` | The seven scenes with camera and animation |
 | `render.py` | Cycles rendering to EXR |
 | `post.py` | God rays marched through the caustic field, bloom, eyelids, colour grade |
-| `sound.py` | Synthesised orca calls, sonar clicks, water, heartbeat and score |
+| `sound.py` | Synthesised orca calls, groaning ice, water, heartbeat and score |
 | `edit.py` | Final cut, titles and sound in Blender's Video Sequencer |

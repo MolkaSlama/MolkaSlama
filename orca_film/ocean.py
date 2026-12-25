@@ -47,9 +47,14 @@ class Gobo:
     """Invisible sheet just under the surface that filters the sun light through
     the caustic pattern, so every object receives it with correct shadows."""
 
-    def __init__(self, z=-.25, size=260, tile=7.0, contrast=1.0):
+    def __init__(self, z=-.25, size=260, tile=4.6, contrast=1.0, ice=False):
         self.c = caustics()
         self.img = bpy.data.images.new("caustic", CN, CN, float_buffer=True, is_data=True)
+        if ice:
+            op = ice_field()[0]
+            im = bpy.data.images.new("ice", *op.shape, float_buffer=True, is_data=True)
+            px = np.ones((*op.shape, 4), np.float32); px[..., :3] = op.T[..., None]   # image rows run along y
+            im.pixels.foreach_set(px.ravel()); im.update()
         m, N = material("gobo")
         p = N.n("ShaderNodeNewGeometry", out="Position")
         def tex(scale, rot):
@@ -58,8 +63,11 @@ class Gobo:
             return nd.outputs[0]
         a, b = tex(tile, .3), tex(tile * 1.9, 1.7)
         s = N.m("ADD", N.m("MULTIPLY", a, .65), N.m("MULTIPLY", b, .35))
-        s = N.m("MULTIPLY", N.m("POWER", s, 1.35 * contrast), .27)
+        s = N.m("MULTIPLY", N.m("POWER", s, 1.55 * contrast), .21)
         s = N.m("MINIMUM", s, 1.0)
+        if ice:
+            mp = N.n("ShaderNodeMapping", {"Vector": p, "Scale": (1 / ICE_TILE,) * 3})
+            s = N.m("MULTIPLY", s, N.m("ADD", .02, N.n("ShaderNodeTexImage", {"Vector": mp}, out=None, image=im).outputs[0]))
         output(N, N.n("ShaderNodeBsdfTransparent", {"Color": s}))
         q = size
         o = mesh_obj("gobo", np.array([[-q, -q, z], [q, -q, z], [q, q, z], [-q, q, z]], float), np.array([[0, 1, 2, 3]]), m)
@@ -73,6 +81,39 @@ class Gobo:
         px[..., :3] = a[..., None]
         self.img.pixels.foreach_set(px.ravel())
         self.img.update()
+
+
+# ------------------------------------------------------------------ sea ice
+ICE_TILE = 46.0
+
+
+def ice_field(n=1024):
+    """Periodic pack ice: returns (openness 0..1, thickness in metres), n x n
+    samples of an ICE_TILE metre tile. Floes are warped Voronoi cells."""
+    path = os.path.join(OUT, "ice.npy")
+    if os.path.exists(path):
+        return np.load(path)
+    from scipy.spatial import cKDTree
+    from creatures import fbm
+    os.makedirs(OUT, exist_ok=True)
+    r = np.random.default_rng(17)
+    c = r.uniform(0, 1, (34, 2))
+    tiles = np.concatenate([c + [i, j] for i in (-1, 0, 1) for j in (-1, 0, 1)])
+    g = (np.arange(n) + .5) / n
+    X, Y = np.meshgrid(g, g, indexing="ij")
+    w1, w2, w3 = fbm(n, 3.0, 61), fbm(n, 3.0, 62), fbm(n, 2.5, 63)
+    d, i = cKDTree(tiles).query(np.stack([X + .011 * w1, Y + .011 * w2], -1), k=2)
+    i %= len(c)
+    edge = (d[..., 1] - d[..., 0]) * ICE_TILE * .5                # metres to the floe edge
+    a, b = np.minimum(i[..., 0], i[..., 1]), np.maximum(i[..., 0], i[..., 1])
+    pair = np.modf(np.sin(a * 12.9898 + b * 78.233) * 43758.5453)[0]
+    width = np.where(np.abs(pair) > .52, .10 + 1.0 * (np.abs(pair) - .52), .03)   # some leads are wide, most are hairlines
+    op = 1 - smooth(width, width + .14, edge)
+    base = r.uniform(.8, 2.0, len(c))[i[..., 0]]
+    th = (base + .32 * w3 + .16 * np.abs(w1)) * smooth(0, 1.1, edge + .25) + .12
+    out = np.stack([op, np.clip(th, .1, 4)]).astype(np.float32)
+    np.save(path, out)
+    return out
 
 
 # ------------------------------------------------------------------ waves
@@ -161,7 +202,7 @@ def water_groups(pal, k=.045, sun=SUN):
     def tint(N, col):
         """Red light dies first: colour-dependent absorption along the view ray."""
         ln = N.n("ShaderNodeLightPath", out="Ray Length")
-        e = [N.m("EXPONENT", N.m("MULTIPLY", N.m("ADD", ln, 1.0), -q)) for q in (.055, .010, .006)]
+        e = [N.m("EXPONENT", N.m("MULTIPLY", N.m("ADD", ln, 3.0), -q)) for q in (.044, .013, .010)]
         return N.mix(1.0, col, N.n("ShaderNodeCombineColor", dict(zip(("Red", "Green", "Blue"), e))), "MULTIPLY")
 
     def wcol(N, d):
@@ -182,7 +223,7 @@ def world(build):
     return w
 
 
-def under_world(wcol, sky=(.42, .95, 1.20), sun_gain=60, sun=SUN):
+def under_world(wcol, sky=(.26, .58, .70), sun_gain=60, sun=SUN):
     """Sky for rays refracted out through the surface, water for all the others."""
     # direction of the sun in air (undo Snell refraction)
     h = np.array([sun[0], sun[1]]) * 1.33
@@ -191,8 +232,8 @@ def under_world(wcol, sky=(.42, .95, 1.20), sun_gain=60, sun=SUN):
     def b(N, d):
         water = wcol(N, d)
         z = N.xyz(d)[2]
-        cl = N.step(.45, .75, N.noise(N.v("MULTIPLY", d, (1, 1, 2.5)), 2.4, 6, .6))
-        s = N.mix(N.m("MULTIPLY", cl, .75), sky, tuple(1.25 * x + .35 for x in sky))
+        # clear sky: brighter towards the horizon and around the sun
+        s = N.mix(N.m("POWER", N.m("SUBTRACT", 1, N.m("MAXIMUM", z, 0), clamp=True), 3), sky, tuple(1.1 * x + .12 for x in sky))
         dt = N.m("MAXIMUM", N.v("DOT_PRODUCT", d, tuple(sa)), 0)
         g = N.m("ADD", N.m("MULTIPLY", N.m("POWER", dt, 900), sun_gain), N.m("MULTIPLY", N.m("POWER", dt, 24), 2.2))
         s = N.v("ADD", s, N.v("SCALE", (1.0, .93, .78), scale=g))
@@ -204,10 +245,20 @@ def under_world(wcol, sky=(.42, .95, 1.20), sun_gain=60, sun=SUN):
 
 
 def surface_from_below(fog, bump=.55):
+    """The real interface: refracts the sky inside Snell's window and mirrors
+    the deep outside it. Ripples from half a metre down to a few centimetres."""
     m, N = material("surface_below")
     p = N.n("ShaderNodeNewGeometry", out="Position")
-    b = N.bump(N.noise(p, 3.0, 4, .55, w=N.value("time")), bump, .05)
-    g = N.n("ShaderNodeBsdfGlass", {"Color": (.93, .98, 1, 1), "Roughness": 0.0, "IOR": 1.333, "Normal": b})
+    tm = N.value("time")
+    q = N.v("MULTIPLY", p, (1, 1.7, 1))
+    # smooth crests, no fractal fuzz: |noise| folds look like capillary waves
+    r1 = N.noise(N.n("ShaderNodeMapping", {"Vector": q, "Rotation": (0, 0, .5)}), 1.7, 2, .45, w=tm)
+    r2 = N.noise(N.n("ShaderNodeMapping", {"Vector": q, "Rotation": (0, 0, -.6)}), 4.6, 2, .45, w=N.m("MULTIPLY", tm, 1.7))
+    ln = N.n("ShaderNodeLightPath", out="Ray Length")
+    fade = N.m("DIVIDE", 1, N.m("ADD", 1, N.m("MULTIPLY", ln, .035)))
+    h = N.m("ADD", N.m("MULTIPLY", r1, .26), N.m("MULTIPLY", N.m("MULTIPLY", r2, .075), fade))
+    b = N.bump(h, 1.0, bump)
+    g = N.n("ShaderNodeBsdfGlass", {"Color": (.95, .985, 1, 1), "Roughness": 0.0, "IOR": 1.333, "Normal": b})
     output(N, fog(N, g))
     return m
 
@@ -254,14 +305,14 @@ class Blobs:
 
 def snow_material(fog, col=(.55, .8, .85), s=.8):
     m, N = material("snow")
-    output(N, fog(N, N.n("ShaderNodeMixShader", {0: .45, 1: N.n("ShaderNodeBsdfTransparent"), 2: N.emit(col, s)})))
+    output(N, fog(N, N.n("ShaderNodeMixShader", {0: .6, 1: N.n("ShaderNodeBsdfTransparent"), 2: N.emit(col, s)})))
     return m
 
 
 class Snow:
     """Marine snow: endless box of drifting specks wrapped around the camera."""
 
-    def __init__(self, fog, n=2600, box=9.0, seed=5, rmin=.0011, rmax=.0042, s=.7):
+    def __init__(self, fog, n=6500, box=9.0, seed=5, rmin=.0007, rmax=.0026, s=.42):
         r = np.random.default_rng(seed)
         self.p, self.box = r.uniform(0, box, (n, 3)), box
         self.r = rmin + (rmax - rmin) * r.power(.35, n)

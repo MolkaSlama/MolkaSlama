@@ -7,10 +7,11 @@ from ocean import (SUN, Gobo, Waves, Snow, Blobs, water_groups, under_world,
 from orca import Orca, orca_material
 import creatures as cr
 
-BLUE = dict(down=(.0015, .010, .024), mid=(.008, .070, .125), up=(.040, .22, .30), glow=(.34, .48, .46))
+BLUE = dict(down=(.0020, .013, .026), mid=(.012, .075, .115), up=(.050, .20, .26), glow=(.26, .38, .37))
+NORTH = dict(down=(.0025, .016, .024), mid=(.014, .080, .098), up=(.060, .21, .23), glow=(.26, .36, .33))
 GREEN = dict(down=(.004, .018, .018), mid=(.020, .105, .105), up=(.075, .26, .22), glow=(.46, .54, .36))
 RISE = dict(down=(.0015, .010, .024), mid=(.006, .055, .105), up=(.014, .110, .180), glow=(.20, .32, .32))
-DEEP = dict(down=(.0002, .0010, .0022), mid=(.0006, .0042, .0085), up=(.0018, .012, .021), glow=(.0, .0, .0))
+POLAR = dict(down=(.0012, .009, .017), mid=(.007, .047, .070), up=(.030, .125, .160), glow=(.13, .24, .25))
 
 
 def rel_dir(yaw, pitch):
@@ -26,167 +27,79 @@ def swim_bob(t, rate=.55, a=.09):
 
 # ================================================================== 1  THE EYE
 def eye(n):
-    sun = np.array([-.35, -.55, .76]); sun /= np.linalg.norm(sun)
-    fog, tint, wcol = water_groups(dict(down=(.002, .012, .022), mid=(.012, .075, .11), up=(.10, .36, .42), glow=(.3, .4, .4)), k=.012, sun=sun)
+    """An orca materialises out of the haze, comes alongside and looks at us;
+    we drift into its eye."""
+    sun = np.array([-.42, .34, .84]); sun /= np.linalg.norm(sun)
+    fog, tint, sea, gobo = open_water(NORTH, .085, sun_e=13, seed=3, fill=1.5, sun=sun)
+    skin = orca_material(fog, tint)
+    snow = Snow(fog, n=7000, box=7.0, seed=4)
+    L = 6.6
+    a = Orca("hero", skin, L, False, .6, .42, .040, eye=True, fog=fog)
+    V = 1.5
+    T = n / FPS
 
-    def env(N, d):
-        """Water ambience, plus the rippling bright surface as seen by reflections."""
-        w = wcol(N, d)
-        x, y, z = N.xyz(d)
-        p = N.n("ShaderNodeCombineXYZ", {0: N.m("DIVIDE", x, N.m("MAXIMUM", z, .08)), 1: N.m("DIVIDE", y, N.m("MAXIMUM", z, .08)), 2: 0.0})
-        rp = N.noise(p, 1.5, 3, .5, w=N.value("time"))
-        ring = N.m("ADD", z, N.m("MULTIPLY", N.m("SUBTRACT", rp, .5), .55))
-        win = N.step(.52, .66, ring)
-        web = N.m("POWER", N.m("SUBTRACT", 1, N.m("ABSOLUTE", N.m("MULTIPLY", N.m("SUBTRACT", rp, .5), 5)), clamp=True), 4)
-        s = N.v("SCALE", (.75, 1.25, 1.35), scale=N.m("ADD", N.m("MULTIPLY", win, 2.4), N.m("MULTIPLY", N.m("MULTIPLY", web, N.step(.05, .5, z)), .9)))
-        gl = N.n("ShaderNodeLightPath", out="Is Glossy Ray")
-        return N.mix(gl, w, N.v("ADD", w, s))
-    world(env)
-    sl = sun_light(9, sun=sun)
-    gobo = Gobo(z=16, size=60, tile=9)
-    # ---- eyeball
-    m, N = material("eyeball")
-    o = N.n("ShaderNodeTexCoord", out="Object")
-    x, y, z = N.xyz(o)
-    r = N.m("SQRT", N.m("ADD", N.m("MULTIPLY", x, x), N.m("MULTIPLY", z, z)))
-    ang = N.m("ARCTAN2", z, x)
-    pol = N.n("ShaderNodeCombineXYZ", {0: N.m("MULTIPLY", N.m("COSINE", ang), 1), 1: N.m("MULTIPLY", N.m("SINE", ang), 1), 2: N.m("MULTIPLY", r, .35)})
-    fib = N.noise(pol, 11, 5, .65)
-    fib2 = N.noise(pol, 30, 3, .6)
-    ir = N.mix(N.step(.32, .68, fib), (.022, .007, .004), (.27, .085, .022))
-    ir = N.mix(N.m("MULTIPLY", N.step(.52, .70, fib2), .7), ir, (.50, .22, .07))
-    ir = N.mix(N.step(.30, .50, r), N.mix(.55, ir, (.50, .21, .05)), ir)
-    ir = N.mix(N.step(.52, .68, r), ir, (.008, .010, .016))
-    scl = N.mix(N.noise(o, 7, 5), (.030, .012, .012), (.085, .040, .038))
-    c = N.mix(N.step(.66, .74, r), ir, scl)
-    dil = N.value("pupil", 1.0)
-    # cetacean pupil: wide oval with the operculum dipping in from above
-    flap = N.m("MULTIPLY", N.m("EXPONENT", N.m("MULTIPLY", N.m("MULTIPLY", x, x), -22)), .045)
-    zz = N.m("ADD", N.m("DIVIDE", N.m("ADD", z, .01), .72), 0)
-    pr = N.m("SQRT", N.m("ADD", N.m("MULTIPLY", x, x), N.m("MULTIPLY", zz, zz)))
-    pr = N.m("ADD", N.m("ADD", pr, N.m("MULTIPLY", flap, N.m("GREATER_THAN", z, 0.0))), N.m("MULTIPLY", N.m("SUBTRACT", fib, .5), .03))
-    pm = N.step(N.m("MULTIPLY", dil, .255), N.m("MULTIPLY", dil, .285), pr)
-    c = N.mix(pm, (.0004, .0006, .0009), c)
-    hb = N.bump(N.m("MULTIPLY", fib, pm), .5, .05)
-    output(N, N.n("ShaderNodeBsdfPrincipled", {"Base Color": c, "Roughness": .5, "Normal": hb, "Specular IOR Level": .2,
-                                                 "Coat Weight": N.m("MULTIPLY", N.value("coat", 1.0), 1.0), "Coat Roughness": .015, "Coat IOR": 1.5}))
-    R, cy = 1.25, .70
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=R, segments=160, ring_count=100)
-    ball = bpy.context.object; ball.location = (0, cy, 0)
-    ball.data.materials.append(m); ball.data.shade_smooth()
-    # ---- eyelids and surrounding skin: polar sheet around the aperture
-    nt, nr = 480, 260
-    th = np.linspace(0, 2 * np.pi, nt, endpoint=False)
-    q = np.linspace(0, 1, nr)
-    dist = 13 * (.10 * q + .90 * q ** 3.0)
-    TH, D = np.meshgrid(th, dist)
-    from ocean import Vector as _V
-    nse = cr.fbm(1024, 2.4, 11)
-    ct, st = np.cos(TH), np.sin(TH)
-
-    def skin(o):
-        bu, bl = .70 * o + .004, .50 * o + .004
-        a = 1.06
-        ex = a * np.sign(ct) * np.abs(ct) ** 1.05
-        ez = np.where(st > 0, bu * np.abs(st) ** 1.25, -bl * np.abs(st) ** 1.25) - .06 * (1 - o) - .05 * ex
-        X = ex + D * ct
-        Z = ez + D * st * (1.0 + .0 * D)
-        rr2 = np.clip(R ** 2 - ex ** 2 - ez ** 2, .02, None)
-        lip = cy - np.sqrt(rr2) - .035
-        base = .010 * (X ** 2 + 1.3 * Z ** 2) - .42 * np.exp(-(X ** 2 + 1.4 * Z ** 2) / 5.5) + .12
-        y = lerp(lip, base, smooth(0, .95, D))
-        wob = cr.map_coordinates(nse, [(X * 40) % 1024, (Z * 40) % 1024], order=1, mode="wrap")
-        wob2 = cr.map_coordinates(nse, [(TH / 6.2832 * 1024) % 1024, (D * 60) % 1024], order=1, mode="wrap")
-        up = .55 + .45 * smooth(-.4, .5, st)
-        y -= .15 * np.exp(-((D - .20) / .17) ** 2)
-        for d0, w, h in ((.50, .055, .085), (.80, .055, .040), (1.15, .06, .026), (1.60, .08, .016)):
-            y += up * h * np.exp(-((D - d0 * (1 + .05 * wob2)) / w) ** 2) * (.6 + .4 * np.abs(ct))
-        y += .008 * wob * smooth(.1, 1, D)
-        # the lid always lies on top of the eyeball
-        rr = X ** 2 + Z ** 2
-        ball_y = cy - np.sqrt(np.clip(R ** 2 - rr, 0, None)) - .055
-        y = np.where(rr < R ** 2 * .98, -np.logaddexp(-y * 30, -ball_y * 30) / 30, y)
-        # rounded lid margin rolling in towards the eyeball
-        y[0] += .16; y[1] += .05
-        return np.stack([X, y, Z], -1).reshape(-1, 3)
-    v1 = skin(1.0)
-    m, N = material("eyeskin")
-    sk = mesh_obj("lids", v1, grid_faces(nr, nt, True)[:, ::-1], m)
-    X0, Z0 = v1[:, 0], v1[:, 2]
-    set_attr(sk, "sx", X0); set_attr(sk, "sz", Z0); set_attr(sk, "sd", D.ravel()); set_attr(sk, "sa", TH.ravel())
-    p = N.n("ShaderNodeCombineXYZ", {0: N.attr("sx"), 1: N.attr("sz"), 2: 0.0})
-    w = N.m("MULTIPLY", N.m("SUBTRACT", N.noise(p, .8, 6, .6), .5), .9)
-    # white eye patch, up and behind
-    pc = N.xyz(N.v("SUBTRACT", p, (6.2, 3.9, 0)))
-    e1 = N.m("ADD", N.m("MULTIPLY", pc[0], .95), N.m("MULTIPLY", pc[1], .30))
-    e2 = N.m("SUBTRACT", N.m("MULTIPLY", pc[1], .95), N.m("MULTIPLY", pc[0], .30))
-    e = N.m("SQRT", N.m("ADD", N.m("POWER", N.m("ABSOLUTE", N.m("DIVIDE", e1, 4.3)), 2.0), N.m("POWER", N.m("ABSOLUTE", N.m("DIVIDE", e2, 1.75)), 2.0)))
-    wm = N.step(1.03, .95, N.m("ADD", e, N.m("MULTIPLY", w, .22)))
-    blot = N.noise(p, 2.6, 7, .65)
-    col = N.mix(blot, (.007, .008, .011), (.034, .038, .045))
-    col = N.mix(N.m("MULTIPLY", N.step(.32, .0, N.attr("sd")), .7), col, (.075, .032, .030))
-    # fine scratches
-    s1 = N.v("MULTIPLY", N.v("ADD", p, N.v("SCALE", N.n("ShaderNodeCombineXYZ", {1: w}), scale=.5)), (.5, 7, 1))
-    s2 = N.n("ShaderNodeMapping", {"Vector": p, "Rotation": (0, 0, .7), "Scale": (.35, 9, 1)})
-    scr = N.m("MAXIMUM", N.step(.70, .74, N.noise(s1, 1.5, 3, .4)), N.step(.70, .735, N.noise(s2, 1.1, 3, .4)))
-    col = N.mix(N.m("MULTIPLY", scr, .30), col, (.22, .23, .24))
-    col = N.mix(wm, col, N.mix(blot, (.55, .60, .60), (.88, .90, .88)))
-    rad = N.n("ShaderNodeCombineXYZ", {0: N.m("MULTIPLY", N.m("COSINE", N.attr("sa")), 2.2), 1: N.m("MULTIPLY", N.m("SINE", N.attr("sa")), 2.2), 2: N.m("MULTIPLY", N.attr("sd"), 5.5)})
-    wr = N.m("MULTIPLY", N.noise(rad, 2.6, 5, .6), N.m("EXPONENT", N.m("MULTIPLY", N.attr("sd"), -.55)))
-    h = N.m("ADD", N.m("MULTIPLY", wr, .62), N.m("ADD", N.m("MULTIPLY", N.noise(p, 3.5, 8, .55), .22), N.m("MULTIPLY", scr, -.05)))
-    h = N.m("ADD", h, N.m("MULTIPLY", N.noise(p, 38, 3), .035))
-    output(N, fog(N, N.n("ShaderNodeBsdfPrincipled", {"Base Color": col, "Roughness": N.m("ADD", .20, N.m("MULTIPLY", blot, .24)),
-                                                        "Specular IOR Level": .6, "Normal": N.bump(h, .34, .13)})))
-    r_ = np.random.default_rng(1)
-    snow_p = r_.uniform([-6, -9, -3], [6, -1.2, 3], (260, 3)); snow_r = r_.uniform(.004, .013, 260)
-    from ocean import snow_material
-    sb = Blobs("snow", 260, snow_material(fog, s=.55))
+    def om(f):
+        t = f / FPS
+        return body_matrix((0, V * t, -4.4 + .10 * np.sin(t * 1.1)), (0, 1, .02 * np.cos(t * 1.1)), .05 * np.sin(t * .9))
+    bake(a.o, om, n)
+    e0 = np.array([(.4 - .108) * L, a.eye_y, -.0035 * L])        # left eye in body space
+    head = lambda t: a.nod(t)
 
     def cam(f):
-        t = np.clip(f / (n - 1), 0, 1)
-        k = smooth(.42, 1.0, t) ** 1.7
-        d = lerp(10.2 - 1.6 * t, .22, k)
-        x = lerp(1.15, .0, smooth(0, .8, t)); z = lerp(.55, -.015, smooth(0, .8, t))
-        pos = np.array([x + .35 * np.sin(t * 2) * (1 - smooth(.45, .85, t)), cy - R - d, z])
-        tgt = np.array([lerp(.75, 0, smooth(.1, .8, t)), cy - R, lerp(.35, -.015, smooth(.1, .8, t))])
-        return look_matrix(pos, tgt - pos, roll=.05 * (1 - t))
-    c = camera(cam, n, 35)
+        t = max(f, 0) / FPS; k = np.clip(t / T, 0, 1)
+        E = head(t) + 0
+        # offsets from the eye: forward, sideways, up
+        s = smooth(0, .66, k)
+        fw_ = lerp(6.4, .16, s ** .80); sd = lerp(2.5, .92, s) ; up = lerp(-.55, .02, s)
+        z = smooth(.60, 1.0, k) ** 1.6
+        d = np.array([fw_, sd, up]) * (1 - z) + np.array([.0, .012, .0]) * z
+        hand = np.array([np.sin(t * 1.7), np.sin(t * 1.3 + 1), np.sin(t * 2.1 + 2)]) * .015 * (1 - z)
+        pos = E + d + hand
+        tgt = E + np.array([-.55, -.10, .04]) * (1 - smooth(.25, .70, k))
+        M = np.array(om(f))
+        pw, tw = M[:3, :3] @ pos + M[:3, 3], M[:3, :3] @ tgt + M[:3, 3]
+        return look_matrix(pw, tw - pw, roll=.05 * np.sin(t * .8) * (1 - z))
+    c = camera(cam, n, 24)
     c.data.dof.use_dof = True
-    c.data.dof.aperture_fstop = .055
+    c.data.dof.aperture_fstop = 1.6
 
     def update(f):
         t = f / FPS
-        o = float(smooth(6, 26, f))
-        o *= 1 - float(np.exp(-((f - 48) / 2.6) ** 2)) * .97             # a blink
-        o = max(o * (1 + .05 * float(smooth(60, 90, f))), .0)
-        set_verts(sk, skin(o))
-        gx = .17 * float(smooth(28, 33, f)) - .30 * float(smooth(39, 43, f)) + .13 * float(smooth(53, 58, f))
-        gz = .05 * float(smooth(28, 33, f)) - .05 * float(smooth(53, 58, f))
-        ball.rotation_euler = (-gz, 0, gx)
-        set_value("pupil", 1.05 - .22 * float(smooth(18, 34, f)) + .75 * float(smooth(62, 96, f)))
-        set_value("coat", 1 - float(smooth(74, 92, f)))
-        set_value("time", t * .55)
-        gobo.pose(f * .6)
-        q = snow_p + np.array([.22, .05, -.10]) * t
-        sb.pose(q, snow_r)
-        c.data.dof.focus_distance = max(.15, cy - R - c.matrix_world.translation.y + .02)
-    return update, dict(samples=36, rays=None, sun=sun)
+        cp = np.array(c.matrix_world.translation)
+        sea.pose(t, *cp[:2])
+        gobo.pose(f)
+        set_value("time", t * .8)
+        a.lids(1 - .98 * float(np.exp(-((f - 62) / 2.4) ** 2)))        # one slow blink
+        look = .22 * float(smooth(40, 52, f))
+        for b, s_ in zip(a.balls, (1, -1)):
+            b.rotation_euler = (0, 0, (np.pi if s_ < 0 else 0) - s_ * (.30 - look - .08 * float(smooth(66, 72, f))))
+        set_value("pupil", .30 + .22 * float(smooth(74, 100, f)))
+        set_value("coat", .55 * (1 - float(smooth(88, 101, f))))
+        a.pose(t, stiff=1)
+        snow.pose(t, cp)
+        M = np.array(om(f)); E = M[:3, :3] @ head(t) + M[:3, 3]
+        dst = float(max(.02, np.linalg.norm(E - cp)))
+        c.data.dof.focus_distance = dst
+        c.data.dof.aperture_fstop = 2.0 + 9.0 * float(smooth(1.0, .1, dst))        # stop down as we close in
+    return update, dict(samples=20, rays=dict(gain=.30, k=.05), sun=sun)
 
 
 # ------------------------------------------------------------------ helper: common open-water set
-def open_water(pal, k, sun_e=5.5, skyl=1.0, amp=.30, seed=1, fill=1.1, tile=7.0, soft=1.0, bump=.55, **world_kw):
-    fog, tint, wcol = water_groups(pal, k)
-    under_world(wcol, **world_kw)
+def open_water(pal, k, sun_e=11, skyl=1.0, amp=.26, seed=1, fill=1.0, tile=2.2, soft=1.0, bump=.55, sun=SUN, **world_kw):
+    fog, tint, wcol = water_groups(pal, k, sun)
+    under_world(wcol, sun=sun, **world_kw)
     set_value("skyl", skyl)
-    sun_light(sun_e)
-    sun_light(fill, (.80, .95, 1), .5, (-.25, -.85, -.30))      # soft bounce, keeps whites white
+    sun_light(sun_e, sun=sun)
+    # light scattered by the water itself: from all around, strongest from above
+    for e, d in ((.9, (0, 0, 1)), (.45, (-1, -.3, .25)), (.45, (1, -.3, .25)), (.35, (0, .2, -1))):
+        sun_light(e * fill, (.62, .92, 1), 1.4, d)
     sea = Waves(surface_from_below(fog, bump), amp=amp, seed=seed)
     return fog, tint, sea, Gobo(tile=tile, contrast=soft)
 
 
 # ================================================================== 2  THE POD
 def pod(n):
-    fog, tint, sea, gobo = open_water(BLUE, .034)
+    fog, tint, sea, gobo = open_water(BLUE, .058, sun_e=13)
     skin = orca_material(fog, tint)
     snow = Snow(fog)
     V = 2.6
@@ -203,7 +116,7 @@ def pod(n):
     pal = []
 
     def add(name, L, male, phase, path, rate=.5, amp=.055, roll=lambda t: 0.0, lod=0):
-        a = Orca(name, skin, L, male, phase, rate, amp, lod)
+        a = Orca(name, skin, L, male, phase, rate, amp, lod, fog=fog)
 
         def fn(f):
             t = f / FPS
@@ -236,7 +149,7 @@ def pod(n):
 def kelp(n):
     fog, tint, sea, gobo = open_water(GREEN, .043, sun_e=7, seed=4)
     skin = orca_material(fog, tint)
-    snow = Snow(fog, n=3000, seed=8)
+    snow = Snow(fog, n=6000, seed=8)
     r = np.random.default_rng(12)
     V = 4.6
     # floor
@@ -315,129 +228,54 @@ def kelp(n):
     return update, dict(samples=20, rays=dict(gain=.42, k=.050))
 
 
-# ================================================================== 4  SEEING WITH SOUND
-PULSES = (8, 42, 76)                       # frames at which a click train leaves the melon
-C_SONAR = 21.0                             # slowed-down speed of sound, m/s
-
-
-def sonar(n):
-    fog, tint, wcol = water_groups(DEEP, .009)
-    world(lambda N, d: wcol(N, d))
-    sun_light(.16, (.35, .7, 1), .3)
-    V = 2.2
+# ================================================================== 4  UNDER THE ICE
+def ice(n):
+    """The pod crosses beneath the pack ice; sunlight falls through the leads."""
+    sun = np.array([.30, .52, .80]); sun /= np.linalg.norm(sun)
+    fog, tint, wcol = water_groups(POLAR, .040, sun)
+    under_world(wcol, sky=(.55, .85, .95), sun_gain=40, sun=sun)
+    sun_light(26, sun=sun)
+    for e, d in ((.55, (0, 0, 1)), (.18, (-1, -.4, .1)), (.18, (1, -.4, .1)), (.10, (0, 0, -1))):
+        sun_light(e, (.50, .90, 1), 1.4, d)
+    gobo = Gobo(z=-.05, tile=2.4, ice=True)
+    sea = Waves(surface_from_below(fog, .35), amp=.03, seed=5, lmax=6)
+    sheet = cr.ice_sheet(fog)
+    skin = orca_material(fog, tint)
+    snow = Snow(fog, n=6000, box=8.0, seed=6, s=.35)
+    V = 2.3
 
     def path(t):
-        return np.array([.5 * np.sin(t * .5), V * t, -60 + .35 * np.sin(t * .8)])
+        return np.array([.5 * np.sin(t * .5), V * t, -7.6 + .30 * np.sin(t * .7)])
 
     def cam(f):
         t = f / FPS
         b, p, r_ = swim_bob(t, .45, .06)
-        return look_matrix(path(t) + [0, 0, b], rel_dir(.13 * np.sin(t * .8 - .5), -.03 + p + .05 * np.sin(t * .7)), r_ + .05 * np.sin(t * .6))
-    c = camera(cam, n, 18)
-    org = [path(f / FPS) for f in PULSES]
-
-    def echo(kind):
-        def ex(N):
-            pos = N.n("ShaderNodeNewGeometry", out="Position")
-            nrm = N.n("ShaderNodeNewGeometry", out="Normal")
-            tot = None
-            x, y, z = N.xyz(pos)
-            # relief lines: contour every 0.5 m, plus grain like a sonogram
-            wob = N.m("MULTIPLY", N.noise(pos, 1.3, 4), .5)
-            ln = N.m("ABSOLUTE", N.m("SUBTRACT", N.m("FRACT", N.m("ADD", N.m("MULTIPLY", z, 1.9), wob)), .5))
-            ln = N.step(.13, .02, ln)
-            grain = N.step(.44, .70, N.noise(pos, 13, 3, .7))
-            face = N.m("POWER", N.m("SUBTRACT", 1, N.n("ShaderNodeLayerWeight", {"Blend": .5}, out="Facing")), 1.0)
-            if kind == "rock":
-                pat = N.m("ADD", N.m("ADD", N.m("MULTIPLY", ln, .55), N.m("MULTIPLY", grain, .40)), .05)
-            elif kind == "orca":
-                rim = N.m("POWER", N.n("ShaderNodeLayerWeight", {"Blend": .42}, out="Facing"), 1.6)
-                ox = N.xyz(N.n("ShaderNodeTexCoord", out="Object"))[0]
-                ribs = N.step(.16, .04, N.m("ABSOLUTE", N.m("SUBTRACT", N.m("FRACT", N.m("MULTIPLY", ox, 4.0)), .5)))
-                pat = N.m("ADD", N.m("MULTIPLY", rim, 1.7), N.m("ADD", N.m("MULTIPLY", ribs, .22), N.m("MULTIPLY", N.step(-.001, .001, N.attr("white")), .16)))
-            else:
-                pat = N.m("ADD", .8, N.m("MULTIPLY", grain, .8))
-            for i, o in enumerate(org):
-                R = N.value(f"R{i}", -100.0)
-                A = N.value(f"A{i}", 0.0)
-                d = N.v("DISTANCE", pos, tuple(o))
-                q = N.m("SUBTRACT", R, d)                               # >0 : wave has passed
-                front = N.m("EXPONENT", N.m("MULTIPLY", N.m("POWER", N.m("DIVIDE", q, .32), 2), -1))
-                train = N.m("MULTIPLY", N.m("POWER", N.m("ADD", .5, N.m("MULTIPLY", N.m("SINE", N.m("MULTIPLY", q, 5.2)), .5)), 5),
-                            N.m("EXPONENT", N.m("MULTIPLY", N.m("MAXIMUM", q, 0), -.55)))
-                tail = N.m("EXPONENT", N.m("MULTIPLY", N.m("MAXIMUM", q, 0), -.045))
-                on = N.m("GREATER_THAN", q, -.6)
-                g = N.m("ADD", N.m("MULTIPLY", front, 1.7), N.m("MULTIPLY", N.step(-.1, .3, q), N.m("ADD", N.m("MULTIPLY", train, .55), N.m("MULTIPLY", tail, pat))))
-                g = N.m("MULTIPLY", N.m("MULTIPLY", g, on), N.m("MULTIPLY", A, N.m("SUBTRACT", 1.12, N.m("EXPONENT", N.m("MULTIPLY", d, -.13)))))
-                if kind == "rock":
-                    g = N.m("MULTIPLY", g, N.m("ADD", .35, N.m("MULTIPLY", face, .65)))
-                tot = g if tot is None else N.m("ADD", tot, g)
-            dn = N.m("DIVIDE", N.n("ShaderNodeLightPath", out="Ray Length"), 34, clamp=True)
-            if kind == "rock":
-                col = N.mix(dn, (.05, .85, 1.0), (.16, .16, 1.0))
-            elif kind == "orca":
-                col = N.mix(dn, (.35, 1.0, .92), (.30, .66, 1.0))
-            else:
-                col = N.mix(dn, (1.0, .52, .12), (1.0, .22, .20))
-            return N.emit(col, N.m("MULTIPLY", tot, {"rock": 1.0, "orca": .62, "fish": 1.9}[kind]))
-        return ex
-    rock = cr.rock_material(fog, tint, extra=echo("rock"))
-    # canyon
-    nu = 420
-    gx, gy = np.meshgrid(np.linspace(-26, 26, nu), np.linspace(-12, 62, nu), indexing="ij")
-    A, B = cr.fbm(1024, 2.9, 21), cr.fbm(1024, 2.2, 33)
-    s1 = cr.map_coordinates(A, [(gx * 7) % 1024, (gy * 7) % 1024], order=1, mode="wrap")
-    s2 = cr.map_coordinates(B, [(gx * 13) % 1024, (gy * 13) % 1024], order=1, mode="wrap")
-    axis = 3.0 * np.sin(gy * .10)
-    wall = smooth(7.5, 18.5, np.abs(gx - axis) + 1.6 * s1)
-    z = -67.0 + 21 * wall + .9 * s1 + .32 * s2 + 1.3 * np.round((s1 + s2 * .3) * 1.5) / 1.5 * wall
-    x = gx + 1.0 * s2 * wall
-    mesh_obj("canyon", np.stack([x, gy, z], -1).reshape(-1, 3), grid_faces(nu, nu), rock)
-    # natural arch and boulders
-    ar = []
-    for a in np.linspace(0, np.pi, 11):
-        ar.append((3.0 * np.sin(3.0) + 8.2 * np.cos(a), 31 + 1.2 * np.cos(a * 2), -67 + 13.5 * np.sin(a), 2.5 + .7 * np.cos(a) ** 2, 1.0))
-    ar += [(-4.5, 13, -66.5, 2.6, .9), (5.5, 18, -66.3, 3.0, 1.0), (1.0, 22, -67, 2.0, .8)]
-    cr.rocks("arch", ar, rock, 9)
-    fm = cr.fish_material(fog, tint, echo("fish"))
-    M = 420
-    r = np.random.default_rng(6)
-    sch = cr.School(M, fm, .42, 3)
-    e = r.normal(size=(M, 3)); e /= np.linalg.norm(e, axis=1, keepdims=True); e *= (r.uniform(.1, 1, M) ** .5)[:, None]
-    jit = r.uniform(0, 6.28, (M, 3))
-
-    def fp(t):
-        w = .55 * t
-        x, y, zz = e.T
-        P = np.stack([(x * np.cos(w) - y * np.sin(w)) * 3.0, (x * np.sin(w) + y * np.cos(w)) * 3.0, zz * 2.3], 1) + .12 * np.sin(jit + t * 2)
-        return P + np.array([-2.6 + .35 * t, 17.5 + .9 * t, -58.6])
-    om = orca_material(fog, tint, echo("orca"))
+        return look_matrix(path(t) + [0, 0, b], rel_dir(-.30 + .52 * smooth(.4, 4.4, t), .20 + p + .06 * np.sin(t * .6)), r_ + .07 * np.sin(t * .6))
+    c = camera(cam, n, 19)
     pods = []
-    for i, (L, male, x0, y0, z0, vy, vx) in enumerate([(7.6, True, 4.6, 13.0, -59.4, 1.9, -.25), (6.2, False, -5.2, 9.5, -61.6, 2.3, .25),
-                                                         (3.0, False, -3.4, 10.0, -60.7, 2.3, .2), (6.4, False, 1.5, 25, -56.8, 1.7, 0)]):
-        a = Orca(f"p{i}", om, L, male, i * 1.4, .5 if L > 4 else .8, lod=int(y0 > 15 or L < 4))
-        p0, v = np.array([x0, y0, z0]), np.array([vx, vy, .05])
-        bake(a.o, lambda f, p0=p0, v=v, i=i: body_matrix(p0 + v * f / FPS + [0, 0, .25 * np.sin(f / FPS * .8 + i)], v + [0, 0, .2 * np.cos(f / FPS * .8 + i)]), n)
+    for i, (L, male, x0, y0, z0, vy, vx) in enumerate([(7.6, True, 3.6, 7.2, -5.8, 2.75, -.10), (6.2, False, -4.4, 7.6, -5.4, 2.45, .16),
+                                                         (3.0, False, -3.0, 6.6, -6.7, 2.55, .12), (6.4, False, -.6, 16.5, -4.6, 2.2, .1),
+                                                         (6.0, False, 6.8, 20.0, -6.2, 2.2, -.1)]):
+        a = Orca(f"p{i}", skin, L, male, i * 1.4, .45 if L > 4 else .75, lod=int(y0 > 12), fog=fog)
+        p0, v = np.array([x0, y0, z0]), np.array([vx, vy, .03])
+        bake(a.o, lambda f, p0=p0, v=v, i=i: body_matrix(p0 + v * f / FPS + [0, 0, .25 * np.sin(f / FPS * .8 + i)], v + [0, 0, .2 * np.cos(f / FPS * .8 + i)], .10 * np.sin(f / FPS * .7 + i * 2)), n)
         pods.append(a)
-    snow = Snow(fog, n=1500, s=.05)
 
     def update(f):
         t = f / FPS
-        for i, p in enumerate(PULSES):
-            dt = (f - p) / FPS
-            set_value(f"R{i}", C_SONAR * dt if dt >= 0 else -100.0)
-            set_value(f"A{i}", 0.0 if dt < 0 else float(np.exp(-dt * .42)))
+        cp = np.array(c.matrix_world.translation)
+        sea.pose(t, *cp[:2])
+        gobo.pose(f)
+        set_value("time", t * .6)
         for a in pods:
             a.pose(t)
-        P = fp(t)
-        sch.pose(t, P, (fp(t + .04) - P) / .04 + np.array([0, .4, 0]))
-        snow.pose(t, np.array(c.matrix_world.translation))
-    return update, dict(samples=16, rays=None)
+        snow.pose(t, cp)
+    return update, dict(samples=20, rays=dict(gain=.55, k=.045, field="ice"), sun=sun)
 
 
 # ================================================================== 5  THE RISE
 def rise(n):
-    fog, tint, sea, gobo = open_water(RISE, .026, sun_e=6, amp=.46, seed=2, tile=13, soft=.7, bump=.20, sky=(.07, .27, .42), sun_gain=170)
+    fog, tint, sea, gobo = open_water(RISE, .050, sun_e=9, skyl=.55, amp=.40, seed=2)
     skin = orca_material(fog, tint)
 
     def path(t):
@@ -464,13 +302,13 @@ def rise(n):
         return np.array([-3.4 - .8 * k, 8.4 + 7.5 * k, -10.5 + 9.3 * k ** 1.3])
     bake(b2.o, lambda f: body_matrix(bp(max(f / FPS, .05)), bp(max(f / FPS, .05) + .05) - bp(max(f / FPS, .05) - .05), -.4), n)
     r = np.random.default_rng(4)
-    M = 1500
+    M = 5200
     bub = Blobs("bub", M, bubble_material(fog), 2)
     p0 = np.stack([r.normal(0, 2.6, M), r.uniform(0, 13, M), r.uniform(-17, 0, M)], 1)
     # trail behind the racer
     tr = r.uniform(-.8, 1.8, M // 2)
     off = r.normal(0, .42, (M // 2, 3))
-    rad = .010 + .055 * r.power(.35, M)
+    rad = .003 + .022 * r.power(.30, M)
 
     def update(f):
         t = f / FPS
@@ -571,7 +409,7 @@ def breach(n):
     output(N, haze(N, N.n("ShaderNodeBsdfPrincipled", {"Base Color": col, "Roughness": .9, "Normal": N.bump(nn_, .9, 45)}), .00016))
     mo = mesh_obj("mountains", np.stack([gx, gy, hz], -1).reshape(-1, 3), grid_faces(760, 240), m)
     # ---- animals
-    skin = orca_material(None, None, spec=.55)
+    skin = orca_material(None, None, spec=.5, wet=True)
     T = n / FPS
 
     def height(t):
@@ -615,33 +453,42 @@ def breach(n):
     sh = N.n("ShaderNodeMixShader", {0: .62, 1: pr, 2: tr})
     output(N, N.n("ShaderNodeMixShader", {0: N.m("ADD", .30, N.m("MULTIPLY", fr, .55)), 1: N.n("ShaderNodeBsdfTransparent"), 2: sh}))
     G = 3.6                                               # gravity in slow motion
-    M = 34000
+    M = 82000
     sp = Blobs("spray", M, m, 1)
+
+    def clump(ph, tm, seed):
+        """Water leaves in sheets and fingers, never as an even curtain."""
+        q_ = np.random.default_rng(seed)
+        c_ = sum(q_.uniform(.2, .5) * np.sin(k_ * ph + q_.uniform(0, 6.28) + tm * q_.uniform(-9, 9)) for k_ in (2, 3, 5, 8, 13, 21))
+        return np.clip(1 + .75 * c_, .15, 2.1)
     t0 = np.empty(M); P0 = np.empty((M, 3)); V0 = np.empty((M, 3))
-    a = slice(0, 15000)                                    # crown thrown up at take-off
-    na = 15000
+    a = slice(0, 30000)                                    # crown thrown up at take-off
+    na = 30000
     ph = r.uniform(0, 6.28, na); q = r.uniform(.3, 1, na)
     t0[a] = T0 + r.uniform(-.15, .75, na)
     P0[a] = org + np.stack([1.3 * np.cos(ph) * q - .3, 1.0 * np.sin(ph) * q, 0 * q], 1)
-    V0[a] = np.stack([1.7 * np.cos(ph) * q - .4, 1.4 * np.sin(ph) * q, r.gamma(3.2, 1.05, na)], 1)
-    b = slice(15000, 22500); nb = 7500                     # water streaming off the body in flight
+    cl = clump(ph, t0[a], 1)
+    V0[a] = np.stack([1.7 * np.cos(ph) * q * cl - .4, 1.4 * np.sin(ph) * q * cl, r.gamma(2.2, 1.35, na) * cl], 1)
+    b = slice(30000, 44000); nb = 14000                     # water streaming off the body in flight
     t0[b] = T0 + r.uniform(.15, TB * .8, nb)
     lp = np.array([leap(x) for x in t0[b]])
     lv = np.array([(leap(x + .02) - leap(x - .02)) / .04 for x in t0[b]])
     P0[b] = lp + r.normal(0, 1, (nb, 3)) * [1.3, .8, 1.2]
     V0[b] = lv * r.uniform(.25, .8, (nb, 1)) + r.normal(0, .35, (nb, 3))
-    cc = slice(22500, 32000); nc = 9500                    # the crash
+    cc = slice(44000, 80000); nc = 36000                    # the crash
     TC = T0 + TB * .84
     ph = r.uniform(0, 6.28, nc)
     t0[cc] = TC + r.uniform(0, .5, nc)
-    P0[cc] = org + [-5.0, .8, 0] + np.stack([2.4 * np.cos(ph), 1.2 * np.sin(ph), 0 * ph], 1)
-    V0[cc] = np.stack([2.6 * np.cos(ph), 1.9 * np.sin(ph), r.gamma(3.0, 1.45, nc)], 1)
-    dd = slice(32000, M); nd = M - 32000                   # our own exit: drops around the lens
+    P0[cc] = org + [-5.0, .8, 0] + np.stack([2.4 * np.cos(ph), 1.2 * np.sin(ph), 0 * ph], 1) * r.uniform(.5, 1.1, (nc, 1))
+    cl = clump(ph, t0[cc], 2)
+    sp_ = r.uniform(.25, 1.25, nc)
+    V0[cc] = np.stack([2.9 * np.cos(ph) * sp_, 2.1 * np.sin(ph) * sp_, r.gamma(2.0, 1.75, nc)], 1) * cl[:, None]
+    dd = slice(80000, M); nd = M - 80000                   # our own exit: drops around the lens
     ph = r.uniform(0, 6.28, nd)
     t0[dd] = r.uniform(-.25, .45, nd)
     P0[dd] = np.stack([.9 * np.cos(ph), .9 * np.sin(ph) + 1.0, .2 + 0 * ph], 1)
     V0[dd] = np.stack([1.0 * np.cos(ph), 1.9 + 1.0 * np.sin(ph) + .5, r.uniform(2.2, 6.0, nd)], 1)
-    size = .005 + .036 * r.power(.22, M)
+    size = .0028 + .024 * r.power(.14, M)
     size[dd] = .003 + .016 * r.power(.35, nd)
     # ---- gulls
     m, N = material("gull")
@@ -724,14 +571,14 @@ def plunge(n):
         bake(a.o, lambda f, x=x, y=y, z=z, i=i: body_matrix((x * (1 - .03 * f / FPS), y + 2.75 * f / FPS, z + .2 * np.sin(f / FPS + i)), (-.03 * x, 2.7, .25 * np.cos(f / FPS + i)), 0), n)
         pods.append(a)
     r = np.random.default_rng(9)
-    M, K = 3600, 700                                     # the K largest are finely tessellated
+    M, K = 15000, 1500                                     # the K largest are finely tessellated
     bm = bubble_material(fog)
     bub, bub2 = Blobs("bub", K, bm, 3), Blobs("bub2", M - K, bm, 2)
     e = r.normal(size=(M, 3)) * [1.8, 1.5, 1.0]
     q0 = np.array([0, 2.4, -1.6]) + e
     v0 = e * r.uniform(.4, 1.4, (M, 1)) + np.array([0, 2.4, -1.4])
-    rad = np.sort(.008 + .048 * r.power(.28, M))[::-1]
-    snow = Snow(fog, n=2000)
+    rad = np.sort(.0018 + .017 * r.power(.17, M))[::-1]
+    snow = Snow(fog, n=5000)
 
     def update(f):
         t = f / FPS + .12
@@ -750,4 +597,4 @@ def plunge(n):
     return update, dict(samples=20, rays=dict(gain=.60, k=.040, color=(1.0, .82, .62)))
 
 
-BUILD = dict(eye=eye, pod=pod, kelp=kelp, sonar=sonar, rise=rise, breach=breach, plunge=plunge)
+BUILD = dict(eye=eye, pod=pod, kelp=kelp, ice=ice, rise=rise, breach=breach, plunge=plunge)

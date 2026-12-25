@@ -22,6 +22,11 @@ def god_rays(img, z, meta, frame):
     """March every view ray through the water and add sun light scattered
     towards the eye. The light field is the same caustic loop used in 3D."""
     global _c
+    ice = meta["rays"].get("field") == "ice"
+    if _c is None and ice:
+        import ocean
+        op = np.asarray(ocean.ice_field()[0], np.float32)
+        _c = (gaussian_filter(op, 3, mode="wrap") / op.mean())[None]
     if _c is None:
         import ocean
         c = ocean.caustics()
@@ -63,7 +68,7 @@ def god_rays(img, z, meta, frame):
         hx = P[..., 0] + sun[0] / sun[2] * depth
         hy = P[..., 1] + sun[1] / sun[2] * depth
         L = 0
-        for scale, wt in ((15.0, .6), (31.0, .4)):
+        for scale, wt in (((46.0, 1.0),) if ice else ((15.0, .6), (31.0, .4))):
             ix, iy = (hx / scale * n).astype(int) % n, (hy / scale * n).astype(int) % n
             L = L + wt * (c0[ix, iy] * (1 - ft_) + c1[ix, iy] * ft_)
         # shafts keep only what rises above the mean, then fade with depth
@@ -90,13 +95,33 @@ def filmic(x):
 
 
 #                exposure, saturation, lift tint,          gain tint
-GRADE = dict(eye=(1.10, 1.05, (0, .004, .008), (1.0, 1.0, 1.0)),
-             pod=(1.05, 1.08, (0, .004, .010), (1.0, 1.0, 1.0)),
-             kelp=(1.10, 1.10, (.002, .005, .004), (1.03, 1.0, .95)),
-             sonar=(1.15, 1.10, (0, .002, .006), (1.0, 1.0, 1.0)),
-             rise=(1.0, 1.06, (0, .004, .010), (1.0, 1.0, 1.0)),
+GRADE = dict(eye=(1.10, .98, (0, .004, .008), (1.0, 1.0, 1.0)),
+             pod=(1.02, .96, (0, .004, .010), (1.0, 1.0, 1.0)),
+             kelp=(1.05, 1.0, (.002, .005, .004), (1.03, 1.0, .95)),
+             ice=(1.10, 1.0, (0, .003, .006), (1.0, 1.0, 1.0)),
+             rise=(1.0, .98, (0, .004, .010), (1.0, 1.0, 1.0)),
              breach=(.92, 1.06, (.004, .003, .008), (1.02, 1.0, .98)),
-             plunge=(1.05, 1.22, (0, .004, .010), (1.02, 1.0, .98)))
+             plunge=(1.02, 1.0, (0, .004, .010), (1.02, 1.0, .98)))
+
+
+def aeration(img, f, X, Y):
+    """The white cloud of micro-bubbles dragged down by the body, thinning out."""
+    r = np.random.default_rng(4)
+    n = 512
+    fx = np.hypot(np.fft.fftfreq(n)[:, None], np.fft.fftfreq(n)[None]) * n; fx[0, 0] = 1
+    a = np.fft.ifft2(np.fft.fft2(r.normal(size=(3, n, n))) * fx ** -1.55 * (fx > 1.5)).real
+    a /= a.std((1, 2), keepdims=True)
+    dens = 0
+    for i, (s, sp, w) in enumerate(((120, .030, .55), (70, .045, .40), (38, .070, .30))):    # near clouds pass faster
+        z_ = 1 / (1 + sp * f)
+        q = map_coordinates(a[i], [(Y * z_ * s + 40 * i + f * (1.2 + .8 * i)) % n, (X * z_ * s * 2.35 + 90 * i) % n], order=1, mode="grid-wrap")
+        dens = dens + w * np.logaddexp(0, 2.2 * (q + .35))
+    k = 1.5 * np.exp(-f / 6.0)
+    m = 1 - np.exp(-dens * k)                                        # optical depth, so edges stay wispy
+    relief = np.clip(dens / (dens.mean() * 2), .3, 1.3)
+    lit = np.array([.30, .47, .52]) * ((1.0 - .40 * Y) * (.55 + .45 * relief))[..., None]
+    m = m[..., None]
+    return img * (1 - m) + lit * m
 
 
 def lid_opening(shot, f, n):
@@ -106,7 +131,7 @@ def lid_opening(shot, f, n):
         return o * (1 - smooth(n - 6, n - 1, f))
     if shot == "kelp":
         return smooth(-1, 6, f) * (1 - smooth(n - 7, n - 1, f))
-    if shot == "sonar":
+    if shot == "ice":
         return smooth(-1, 7, f)
     if shot == "plunge":
         return (1 - .5 * np.exp(-((f - 24) / 2.5) ** 2)) * (1 - smooth(30, 46, f))
@@ -122,15 +147,17 @@ def finish(img, z, meta, shot, f, seed=0):
     X, Y = (x - w / 2) / (w / 2), (y - h / 2) / (h / 2)
     # water sheeting off the eye right after we break the surface
     if shot == "breach" and f < 34:
-        k = np.exp(-f / 8.0)
+        k = np.exp(-f / 6.0)
         r = np.random.default_rng(2)
         a = gaussian_filter(r.normal(size=(420, 240)), (9, 2.4))          # tall tile of rivulets
         a /= a.std()
         rows = np.linspace(0, 150, h) + 268 - f * 7.5                     # slides downwards
         a = map_coordinates(a, [np.repeat(rows[:, None], w, 1), np.repeat(np.linspace(2, 237, w)[None], h, 0)], order=1)
-        gy, gx = np.gradient(gaussian_filter(a, 10 * w / 1920))
-        s = k * 2300 * (w / 1920) ** 2
+        gy, gx = np.gradient(gaussian_filter(a, 20 * w / 1920))
+        s = k * 1200 * (w / 1920) ** 2
         img = np.stack([map_coordinates(img[..., c], [y + gy * s * .6, x + gx * s], order=1, mode="nearest") for c in range(3)], -1)
+    if shot == "plunge" and f < 40:
+        img = aeration(img, f, X, Y)
     img = bloom(img)
     e, sat, lift, gain = GRADE[shot]
     # energy flashes at the two surface crossings
@@ -152,7 +179,7 @@ def finish(img, z, meta, shot, f, seed=0):
     img = l[..., None] + (img - l[..., None]) * sat
     img = np.clip(img + np.array(lift), 0, 1) ** (1 / 2.2)
     # gentle S-curve
-    k = dict(eye=.25, sonar=.2, breach=.25).get(shot, .55)
+    k = dict(eye=.25, ice=.3, breach=.25).get(shot, .55)
     img = img * (1 - k) + k * (img * img * (3 - 2 * img))
     # chromatic softness at the rim of vision
     if shot not in ("eye",):
@@ -170,7 +197,7 @@ def finish(img, z, meta, shot, f, seed=0):
         edge = img * np.array([.62, .50, .50])
         img = edge * (m * (1 - m))[..., None] * 1.0 + img * (m * m)[..., None]
     if shot == "eye":
-        img = img * float(smooth(0, 9, f)) * (1 - float(smooth(n - 5, n - 1, f)))
+        img = img * float(smooth(0, 14, f)) * (1 - float(smooth(n - 5, n - 1, f)))
     g = np.random.default_rng(1000 + seed).normal(0, 1, (h, w))
     img = img + (gaussian_filter(g, .6) * .011)[..., None] * (1 - .5 * l[..., None])
     return np.clip(img, 0, 1)
