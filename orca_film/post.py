@@ -154,7 +154,7 @@ def finish(img, z, meta, shot, f, seed=0):
         rows = np.linspace(0, 150, h) + 268 - f * 7.5                     # slides downwards
         a = map_coordinates(a, [np.repeat(rows[:, None], w, 1), np.repeat(np.linspace(2, 237, w)[None], h, 0)], order=1)
         gy, gx = np.gradient(gaussian_filter(a, 20 * w / 1920))
-        s = k * 1200 * (w / 1920) ** 2
+        s = k * 420 * (w / 1920) ** 2
         img = np.stack([map_coordinates(img[..., c], [y + gy * s * .6, x + gx * s], order=1, mode="nearest") for c in range(3)], -1)
     if shot == "plunge" and f < 40:
         img = aeration(img, f, X, Y)

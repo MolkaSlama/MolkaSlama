@@ -489,7 +489,7 @@ def breach(n):
     P0[dd] = np.stack([.9 * np.cos(ph), .9 * np.sin(ph) + 1.0, .2 + 0 * ph], 1)
     V0[dd] = np.stack([1.0 * np.cos(ph), 1.9 + 1.0 * np.sin(ph) + .5, r.uniform(2.2, 6.0, nd)], 1)
     size = .0028 + .024 * r.power(.14, M)
-    size[dd] = .003 + .016 * r.power(.35, nd)
+    size[dd] = .0011 + .0042 * r.power(.3, nd)
     # ---- gulls
     m, N = material("gull")
     output(N, haze(N, N.n("ShaderNodeBsdfPrincipled", {"Base Color": (.55, .55, .58, 1), "Roughness": .8})))
