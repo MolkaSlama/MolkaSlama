@@ -1,4 +1,4 @@
-"""Splash water for the leap: about a million droplets thrown as jets and
+"""Splash water for the leap: a cloud of droplets thrown as jets and
 fingers, followed analytically (gravity + air drag) and drawn in numpy as an
 optical depth, so thin veils glow against the sun and dense water goes grey."""
 import os
@@ -6,7 +6,7 @@ import numpy as np
 from scipy.ndimage import gaussian_filter
 from common import *
 
-G = 5.0                              # gravity of the slow-motion leap (m/s2)
+G = 2.9                              # gravity of the slow-motion leap (m/s2)
 WIND = np.array([.55, .10, .0])
 PATH = os.path.join(OUT, "spray.npz")
 
@@ -94,17 +94,9 @@ def draw(img, z, meta, t, shutter=.32 / FPS):
     mu = np.clip(v @ (R.T @ sun), 0, 1)
     ph = .30 + .9 * mu ** 8 + 3.2 * mu ** 60
     thick = gaussian_filter(tau, 5)
-    # the animal stands between the sun and the water in front of it
-    Pw = o[2] + (v @ R.T)[..., 2] * z / np.maximum(-v[..., 2], .1)
-    body = gaussian_filter(((z < 25) & (Pw > .45)).astype(float), 2.0 * wd / 1440)
-    s_ = body.copy(); fall = np.exp(-1 / (26 * wd / 1440))            # and its shadow falls towards us on the splash
-    for q in range(1, h):
-        s_[q] = np.maximum(s_[q], s_[q - 1] * fall)
-    body = gaussian_filter(np.maximum(body, .85 * s_), (3 * wd / 1440, 1.5 * wd / 1440)) * (1 - .8 * float(smooth(2.75, 3.1, t)))
-    ph = ph * (1 - .88 * body)
     relief = np.clip(tau / (gaussian_filter(tau, 9 * wd / 1440) + .05), .35, 1.6) ** .6      # lumps and hollows of dense water
     lit = np.array([1.0, .66, .36]) * 1.25 * (ph * (.12 + .88 * np.exp(-.7 * thick)) * relief)[..., None]
-    sky = np.array([.36, .33, .40]) * ((1.0 - .35 * (1 - np.exp(-.5 * thick))) * (1 - .45 * body) * relief)[..., None]
+    sky = np.array([.36, .33, .40]) * ((1.0 - .35 * (1 - np.exp(-.5 * thick))) * relief)[..., None]
     al = (1 - np.exp(-tau))[..., None]
     out = img * (1 - al) + (lit + sky) * al
     return out + np.array([1, .72, .42]) * (.10 * ph * np.minimum(drops, 2))[..., None]

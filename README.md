@@ -13,8 +13,8 @@ all computed by the scripts in `orca_film/`.
 | 0:04 | The pod | Its eyelids open: mother and calf on the left, the bull surges past on the right |
 | 0:10 | The hunt | Through the kelp forest and a bursting school of herring |
 | 0:14 | Under the ice | The family crosses beneath the pack ice, sunlight falling through the leads |
-| 0:18 | The rise | Racing up to the light |
-| 0:20 | The breach | Head out of the water in a golden evening: one orca leaps in front of the sun and crashes down |
+| 0:18 | The rise | Straight up through a school of herring, towards the light |
+| 0:20 | The breach | Alone in the air, he discovers the world above: sun, gulls, mountains, a sail far out |
 | 0:24 | The plunge | Back into the blue with the family; the eyes close |
 
 ## Build it
@@ -39,6 +39,6 @@ resumed. `ORCA_SCALE=0.25` gives a quick preview.
 | `shots.py` | The seven scenes with camera and animation |
 | `render.py` | Cycles rendering to EXR |
 | `post.py` | God rays marched through the caustic field, bloom, eyelids, colour grade |
-| `spray.py` | Splash water: a million droplets with gravity and air drag, lit by the low sun |
+| `spray.py` | Splash water: droplets with gravity and air drag, lit by the low sun |
 | `sound.py` | Synthesised orca calls, groaning ice, water, heartbeat and score |
 | `edit.py` | Final cut, titles and sound in Blender's Video Sequencer |

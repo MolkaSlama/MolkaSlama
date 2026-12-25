@@ -237,7 +237,7 @@ def compose():
     B = orca_call([(0, 360), (.25, 560), (.7, 500), (.86, 900), (1, 420)], 1.35, harm=22, pulse=42, bright=.8)
     W = orca_call([(0, 900), (.4, 1500), (.65, 1300), (1, 2100)], .9, harm=5, bright=1.2)
     for x, at, g, p in ((M, .55, .17, .1), (M, 4.95, .34, -.65), (C, 6.15, .24, -.35), (C[::1], 6.95, .20, -.15), (B, 7.75, .42, .60), (W, 9.0, .15, .1),
-                        (C, 10.55, .20, .5), (W, 11.7, .26, .55), (B, 12.75, .22, -.3), (M, 15.5, .12, -.5), (C, 17.0, .13, .3), (B, 18.75, .30, .4), (W, 19.4, .26, -.4),
+                        (C, 10.55, .20, .5), (W, 11.7, .26, .55), (B, 12.75, .22, -.3), (M, 15.5, .12, -.5), (C, 17.0, .13, .3), (B, 18.75, .26, .0),
                         (M, 24.95, .32, -.45), (C, 25.75, .20, .0), (B, 26.25, .24, .45)):
         dry.add(x, at, g, p)
     # --- school of fish parting around us
@@ -280,14 +280,10 @@ def compose():
     for i in range(170):
         L = int(.010 * SR)
         s = np.sin(2 * np.pi * rng.uniform(1800, 7000) * np.arange(L) / SR) * np.exp(-np.arange(L) / (.0024 * SR))
-        air.add(s, br + .3 + rng.uniform(0, 1) ** 1.6 * 3.0, .05 * rng.uniform(.2, 1), rng.uniform(-1, 1))
+        air.add(s, br + .3 + rng.uniform(0, 1) ** 2.2 * 2.6, .05 * rng.uniform(.2, 1), rng.uniform(-1, 1))
     # gulls
-    for at, g, p, f in ((1.0, .055, -.6, 1.0), (1.38, .050, -.55, 1.02), (1.72, .042, -.5, .98), (2.5, .05, .65, 1.12), (2.85, .04, .6, 1.1)):
+    for at, g, p, f in ((.75, .070, -.5, 1.0), (1.12, .062, -.45, 1.02), (1.46, .050, -.40, .98), (1.95, .075, .10, 1.10), (2.25, .060, .15, 1.08), (2.75, .055, .6, 1.12), (3.05, .040, .6, 1.1)):
         air.add(orca_call([(0, 900 * f), (.22, 1500 * f), (.6, 1250 * f), (1, 820 * f)], .30, harm=9, bright=1.4, vib=11), br + at, g, p)
-    # the leap (it pierces the surface at .34 s) and the crash (head first, 2.55 s)
-    air.add(splash(1.7, .6), br + .34, .38, .20)
-    air.add(orca_call([(0, 420), (.3, 700), (1, 500)], .8, harm=20, pulse=38), br + 1.55, .13, .2)
-    air.add(splash(2.0, 1.4), br + 2.55, .66, -.10)
     # --- PLUNGE: slam shut into the muffled world
     st = tt(3.2)
     slam = np.sin(2 * np.pi * (30 * st + 48 * (1 - np.exp(-st * 7)) / 7)) * np.exp(-st * 1.9) * np.minimum(1, st / .004)

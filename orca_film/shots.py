@@ -278,7 +278,6 @@ def ice(n):
 # ================================================================== 5  THE RISE
 def rise(n):
     fog, tint, sea, gobo = open_water(RISE, .050, sun_e=9, skyl=.55, amp=.40, seed=2)
-    skin = orca_material(fog, tint)
 
     def path(t):
         k = t / (n / FPS)
@@ -291,33 +290,40 @@ def rise(n):
         pit = lerp(.72, .98, smooth(0, 1, k))
         return look_matrix(path(t), rel_dir(.34 - .20 * k, pit), .55 * (1 - k) ** 1.5 + .04 * np.sin(t * 9))
     c = camera(cam, n, 18)
-    a = Orca("racer", skin, 7.4, True, 0, 1.15, .062)
 
-    def ap(t):
+    def ap(t):                                             # the plume of our own last breath
         k = t / (n / FPS)
-        return np.array([2.9 + 1.3 * k, 5.4 + 6.2 * k, -11.0 + 11.0 * k ** 1.1])
-    bake(a.o, lambda f: body_matrix(ap(max(f / FPS, .05)), ap(max(f / FPS, .05) + .05) - ap(max(f / FPS, .05) - .05), .6 - .5 * f / n), n)
-    b2 = Orca("racer2", skin, 6.0, False, 2, 1.1, .060)
-
-    def bp(t):
-        k = t / (n / FPS)
-        return np.array([-3.4 - .8 * k, 8.4 + 7.5 * k, -10.5 + 9.3 * k ** 1.3])
-    bake(b2.o, lambda f: body_matrix(bp(max(f / FPS, .05)), bp(max(f / FPS, .05) + .05) - bp(max(f / FPS, .05) - .05), -.4), n)
+        return np.array([1.6 + .8 * k, 4.6 + 6.6 * k, -11.0 + 11.0 * k ** 1.1])
     r = np.random.default_rng(4)
     M = 5200
     bub = Blobs("bub", M, bubble_material(fog), 2)
     p0 = np.stack([r.normal(0, 2.6, M), r.uniform(0, 13, M), r.uniform(-17, 0, M)], 1)
-    # trail behind the racer
     tr = r.uniform(-.8, 1.8, M // 2)
-    off = r.normal(0, .42, (M // 2, 3))
+    off = r.normal(0, .85, (M // 2, 3))
     rad = .003 + .022 * r.power(.30, M)
+
+    # a school of herring crosses the light and opens to let him through
+    M2 = 1100
+    sch = cr.School(M2, cr.fish_material(fog, tint), .34, 6)
+    e = r.normal(size=(M2, 3)); e /= np.linalg.norm(e, axis=1, keepdims=True)
+    e *= (r.uniform(.05, 1, M2) ** .5)[:, None]
+    ph = r.uniform(0, 6.28, (M2, 3))
+
+    def fishpos(t):
+        P = e * [4.6, 3.4, 1.0] + [-2.6 + 1.9 * t, 8.4, -4.4] + .14 * np.sin(ph + t * np.array([2.1, 1.7, 2.6]))
+        P[:, 2] += .5 * np.sin(P[:, 0] * .8 + t)
+        a_ = path(t); d_ = path(t + .05) - a_; d_ /= np.linalg.norm(d_)
+        q_ = P - a_; al = q_ @ d_; q_ = q_ - al[:, None] * d_                 # flee sideways from his line
+        m_ = np.linalg.norm(q_, axis=1, keepdims=True) + 1e-6
+        near = np.exp(-(np.maximum(al - .5, 0) / 4.0) ** 2)[:, None]
+        return P + q_ / m_ * near * 2.1 * np.exp(-(m_ / 1.8) ** 2)
 
     def update(f):
         t = f / FPS
+        P = fishpos(t); sch.pose(t, P, fishpos(t + .04) - fishpos(t - .04) + [.02, 0, 0])
         sea.pose(t, *c.matrix_world.translation[:2])
         gobo.pose(f)
         set_value("time", t * .8)
-        a.pose(t); b2.pose(t)
         p = p0.copy()
         p[:, 2] = -17 + (p[:, 2] + 17 + 1.6 * t) % 17
         age = t - tr
@@ -381,8 +387,9 @@ def breach(n):
     pos = N.n("ShaderNodeNewGeometry", out="Position")
     ln = N.n("ShaderNodeLightPath", out="Ray Length")
     tm = N.value("time")
-    det = N.m("ADD", N.noise(pos, 2.4, 5, .6, w=tm), N.m("MULTIPLY", N.noise(pos, .35, 4, .6, w=tm), 3.4))
-    bm = N.bump(det, .5, N.m("DIVIDE", .16, N.m("ADD", 1, N.m("MULTIPLY", ln, .012))))
+    pw = N.v("MULTIPLY", pos, (1.0, 1.9, 1.0))                  # ripples lie across the wind
+    det = N.m("ADD", N.noise(pos, 2.4, 6, .66, w=tm), N.m("ADD", N.m("MULTIPLY", N.noise(pw, .75, 6, .62, w=tm), 2.6), N.m("MULTIPLY", N.noise(pw, .16, 5, .62, w=N.m("MULTIPLY", tm, .6)), 7.0)))
+    bm = N.bump(det, .5, N.m("DIVIDE", .20, N.m("ADD", 1, N.m("MULTIPLY", ln, .0035))))
     foam = N.attr("foam")
     fn_ = N.noise(pos, 1.9, 8, .72, w=N.m("MULTIPLY", tm, .5))
     fm = N.step(.0, .22, N.m("SUBTRACT", N.m("ADD", foam, N.m("MULTIPLY", N.m("SUBTRACT", fn_, .5), 1.5)), .52))
@@ -395,9 +402,9 @@ def breach(n):
     sea = Waves(m, amp=.30, seed=7, far=9000, lmin=.5, lmax=34, segs=720, rings=360, dirn=-1.2, near=.25)
     sea.o.visible_diffuse = True
     # ---- mountains
-    g1, g2 = np.linspace(-1, 1, 760), np.linspace(0, 1, 240)
+    g1, g2 = np.linspace(-1, 1, 1100), np.linspace(0, 1, 240)
     A, B = cr.fbm(1024, 3.3, 14), cr.fbm(1024, 3.0, 15)
-    gx, gy = np.meshgrid(g1 * 9000, 2600 + g2 * 5200, indexing="ij")
+    gx, gy = np.meshgrid(g1 * 13500, 2600 + g2 * 5200, indexing="ij")
     big = cr.map_coordinates(A, [(gx * .10) % 1024, (gy * .10) % 1024], order=3, mode="wrap")
     rid = 1 - np.abs(cr.map_coordinates(cr.gaussian_filter(B, 2.2, mode="wrap"), [(gx * .085 + 77) % 1024, (gy * .085) % 1024], order=3, mode="wrap"))
     gap = 1 - .93 * np.exp(-((gx - 420) / 1150) ** 2)
@@ -410,137 +417,142 @@ def breach(n):
     sn = N.m("MULTIPLY", N.step(.42, .62, N.m("ADD", nz, N.m("MULTIPLY", N.m("SUBTRACT", nn_, .5), .5))), N.step(120, 300, N.m("ADD", N.xyz(p)[2], N.m("MULTIPLY", N.m("SUBTRACT", nn_, .5), 260))))
     col = N.mix(sn, N.mix(nn_, (.018, .022, .026), (.075, .070, .070)), (.50, .52, .58))
     output(N, haze(N, N.n("ShaderNodeBsdfPrincipled", {"Base Color": col, "Roughness": .9, "Normal": N.bump(nn_, .9, 45)}), .00030))
-    mo = mesh_obj("mountains", np.stack([gx, gy, hz], -1).reshape(-1, 3), grid_faces(760, 240), m)
-    # ---- the leap: one orca, truly ballistic, seen from the waterline
-    skin = orca_material(None, None, spec=.5, wet=True)
+    mo = mesh_obj("mountains", np.stack([gx, gy, hz], -1).reshape(-1, 3), grid_faces(1100, 240), m)
+    # ---- nearer, wooded headlands left and right give the fjord its depth
+    hx, hy = np.meshgrid(np.linspace(-1, 1, 900) * 4600, 1150 + np.linspace(0, 1, 90) * 1300, indexing="ij")
+    C, D = cr.fbm(1024, 3.1, 21), cr.fbm(1024, 2.4, 22)
+    low = cr.map_coordinates(C, [(hx * .12 + 300) % 1024, (hy * .12) % 1024], order=3, mode="wrap")
+    fine = cr.map_coordinates(D, [(hx * .55) % 1024, (hy * .55) % 1024], order=1, mode="wrap")
+    open_ = np.clip(np.abs(hx - 60) / 1500 - .30, 0, 1.3)
+    e_ = np.clip((hy - 1150) / 1300, 0, 1)
+    hh = (150 * open_ + 70 * low * np.minimum(open_ * 2, 1)) * np.sin(np.pi * np.clip(e_, 0, 1)) ** .7 + 5 * fine * np.minimum(open_ * 3, 1) - 14
+    m, N = material("headland")
+    p = N.n("ShaderNodeNewGeometry", out="Position")
+    t1_ = N.noise(p, .05, 7, .7)
+    shore = N.step(9, 2, N.xyz(p)[2])
+    col = N.mix(shore, N.mix(N.step(.35, .7, t1_), (.010, .016, .012), (.040, .046, .026)), (.09, .085, .08))
+    output(N, haze(N, N.n("ShaderNodeBsdfPrincipled", {"Base Color": col, "Roughness": .95, "Normal": N.bump(t1_, 1.0, 9)}), .00034))
+    mesh_obj("headlands", np.stack([hx, hy, hh], -1).reshape(-1, 3), grid_faces(900, 90), m)
+    # ---- the leap, through the eyes of the only orca here: up, a held breath, and back
     T = n / FPS
-    TA, TC, X0, Y0, Z0, VX = 1.80, 2.72, 0.0, 12.2, 2.55, -1.5       # apex time, touch-down, apex position, drift
     G = spray.G
 
+    def eye_at(t):
+        k = np.asarray(t, float) / T
+        return np.stack([-.5 * k, 2.3 * np.asarray(t, float), .42 + .5 * G * T * T * k * (1 - k)], -1)
+
     def cam(f):
-        t = f / FPS
-        h = lerp(.45, .95, smooth(-.05, .55, t)) + .07 * np.sin(t * 1.9 + .5) - .55 * smooth(3.45, 4.0, t)
-        pit = lerp(.34, .125, smooth(0, .75, t)) + .035 * np.exp(-((t - TA) / .7) ** 2) - .05 * smooth(2.4, 3.1, t)
-        pit += .012 * np.exp(-max(t - TC, 0) * 3) * np.sin(max(t - TC, 0) * 26)              # the thump of the landing
-        yaw = lerp(.115, .035, smooth(.4, 2.9, t)) + .006 * np.sin(t * 2.3)
-        return look_matrix((.05 * np.sin(t * 1.3), .35 * t, h), rel_dir(yaw, pit), .030 * np.sin(t * 1.5 + .4))
-    c = camera(cam, n, 26)
-    bull = Orca("bull", skin, 7.2, True, 0, .35, .02)
-    zc = Z0 - .5 * G * (TC - TA) ** 2
-
-    def leap(t):
-        t = np.asarray(t, float); u = np.maximum(t - TC, 0)
-        z = np.where(t < TC, Z0 - .5 * G * (t - TA) ** 2, zc - G * (TC - TA) * (1 - np.exp(-3.6 * u)) / 3.6 - 1.0 * u ** 1.3)
-        return np.stack([X0 + VX * (np.minimum(t, TC) - TA + (1 - np.exp(-3 * u)) / 3), Y0 + 0 * t, z], -1)
-    key = [-.5, .30, 1.0, TA, 2.35, TC, 3.4, 4.6]
-    nose = PchipInterpolator(key, [1.22, 1.12, .92, .58, .12, -.18, -.30, -.3])
-    roll_ = PchipInterpolator(key, [-.45, -.40, -.28, .02, .48, .86, 1.05, 1.1])
-    arch = PchipInterpolator(key, [-.10, -.10, .10, .52, .50, .22, .05, 0])
-
-    def bmat(t):
-        an = float(nose(t))
-        return body_matrix(leap(t), (-np.cos(an), -.16 * np.cos(an), np.sin(an)), float(roll_(t)))
-    bake(bull.o, lambda f: bmat(f / FPS), n)
-    # ---- the water it throws (simulated here, drawn in post)
+        t = f / FPS; k = np.clip(t / T, 0, 1)
+        pit = lerp(.40, .02, smooth(0, .42, k)) - .10 * smooth(.35, .62, k) - .62 * smooth(.66, 1.03, k)
+        yaw = lerp(-.36, .36, smooth(.06, .80, k)) - .22 * smooth(.74, 1.0, k)              # he looks around, left to right
+        roll = -.065 * np.sin(np.pi * k) + .012 * np.sin(t * 5.5) * (1 - k)
+        return look_matrix(eye_at(t), rel_dir(yaw, pit), roll)
+    c = camera(cam, n, 21)
+    # ---- the water he takes along (simulated here, drawn in post)
     r = np.random.default_rng(8)
-
-    def skin_at(i, t):
-        """World position of skin vertices i at times t."""
-        P = np.empty((len(i), 3)); tq = np.round(t * 40) / 40
-        for q in np.unique(tq):
-            m_ = tq == q; M_ = np.array(bmat(q))
-            P[m_] = bull.bend(bull.rest[i[m_]], bull.bu[i[m_]], bull.spine(q, pitch=float(arch(q)), amp=.018)) @ M_[:3, :3].T + M_[:3, 3]
-        return P
     gr = []
-    # a) collar of water dragged up where the body pierces the surface
-    J = 620
-    t = .22 + 1.05 * r.beta(1.0, 1.7, J); ph = r.uniform(0, 6.28, J)
-    ax = leap(t); an = nose(t); off = -ax[:, 2] / np.sin(an)                          # walk down the axis to the surface
-    o_ = np.stack([ax[:, 0] - np.cos(an) * off + .95 * np.cos(ph) * r.uniform(.5, 1.7, J), ax[:, 1] + .62 * np.sin(ph) * r.uniform(.6, 1.6, J), 0 * t], 1)
-    up = r.gamma(3.0, .95, J) * (1.15 - .55 * smooth(.4, 1.25, t))
-    v_ = np.stack([-.7 + 1.5 * np.cos(ph) * r.uniform(.3, 1.2, J), 1.2 * np.sin(ph) * r.uniform(.3, 1.2, J), up], 1)
-    gr.append(spray.jets(r, J, 420, o_, v_, t, .11, .60, .42))
-    # b) sheets and strings running off the skin in flight
-    J = 7500
-    i = r.integers(0, len(bull.rest), J); t = r.uniform(.35, 2.75, J)
-    keep = r.uniform(size=J) < np.exp(-.75 * np.maximum(t - .8, 0)) * np.where(bull.bu[i] > .80, 1, .55)
-    i, t = i[keep], t[keep]
-    p_ = skin_at(i, t); vv = (skin_at(i, t + .025) - skin_at(i, t - .025)) / .05
-    q = p_[:, 2] > .1
-    p_, vv, t = p_[q], vv[q], t[q]; J = len(t)
-    g_ = spray.jets(r, J, 34, p_, vv * r.uniform(.55, .95, (J, 1)) + r.normal(0, .16, (J, 3)), t, .035, .22, .22)
-    g_[3][:] *= .62; g_[5][:] *= .55
+
+    def ev(t):
+        return (eye_at(t + .01) - eye_at(t - .01)) / .02
+    # a) the surface tearing open around his head
+    J = 420; ph = r.uniform(0, 6.28, J); t = r.uniform(-.25, .30, J)
+    o_ = np.stack([1.0 * np.cos(ph), .6 + 1.5 * np.sin(ph) * r.uniform(.6, 1.6, J), .1 + 0 * ph], 1)
+    gr.append(spray.jets(r, J, 90, o_, np.stack([1.5 * np.cos(ph), 2.3 + 1.6 * np.sin(ph), r.uniform(2.0, 7.2, J)], 1), t, .09, .5, .22))
+    # b) strings of drops flung ahead of him, falling freely beside him in the sun
+    J = 210; t = r.beta(1.0, 3.2, J) * 1.3
+    d_ = np.stack([r.normal(0, 1.25, J), r.uniform(1.6, 5.0, J), r.normal(-.5, .75, J)], 1)
+    g_ = spray.jets(r, J, 26, eye_at(t) + d_, ev(t) * r.uniform(.80, 1.02, (J, 1)) + r.normal(0, .28, (J, 3)), t, .05, .25, .08)
+    g_[3][:] *= .42; g_[5][:] *= .7
     gr.append(g_)
-    # c) the crash: a wall of water along the whole flank
-    J = 2000
-    s_ = r.uniform(-3.4, 2.6, J); side = np.where(r.uniform(size=J) < .60, -1, 1)
-    t = TC - .03 - .07 * s_ + r.exponential(.085, J)            # the head hits first
-    L0 = leap(TC)
-    o_ = np.stack([L0[0] - s_, L0[1] + side * r.uniform(.45, .95, J), 0 * s_], 1)
-    pw = np.exp(-(s_ / 2.9) ** 2) * (.55 + .45 * np.sin(s_ * 3.1 + side) * np.sin(s_ * 7.3 + 2 * side)) + .30
-    v_ = np.stack([-.7 - .75 * s_ + r.normal(0, .5, J), side * r.gamma(3, .85, J) * pw, r.gamma(3.4, 1.85, J) * pw], 1)
-    gr.append(spray.jets(r, J, 430, o_, v_, t, .10, .70, .55))
-    # d) the part of it that comes for us
-    J = 210
-    o_ = np.stack([L0[0] + r.uniform(-2.5, 3, J), L0[1] - r.uniform(.8, 1.6, J), 0 * r.uniform(size=J)], 1)
-    v_ = np.stack([-o_[:, 0] * .7 + r.normal(0, 1.3, J), -r.uniform(8, 15, J), r.uniform(1.4, 4.2, J)], 1)
-    gr.append(spray.jets(r, J, 330, o_, v_, TC + r.uniform(0, .25, J), .07, .55, .40))
-    # e) our own head coming up through the surface
-    J = 90; ph = r.uniform(0, 6.28, J)
-    o_ = np.stack([.9 * np.cos(ph), 1.3 + .8 * np.sin(ph), 0 * ph], 1)
-    gr.append(spray.jets(r, J, 60, o_, np.stack([1.1 * np.cos(ph), .8 + 1.0 * np.sin(ph), r.uniform(1.2, 3.6, J)], 1), r.uniform(-.35, .12, J), .10, .5, .12))
+    # c) the sea coming back
+    J = 900; ph = r.uniform(0, 6.28, J); L0 = eye_at(T)
+    q = r.uniform(.05, 1.5, J)
+    o_ = np.stack([L0[0] + q * np.cos(ph), L0[1] + .9 + q * np.sin(ph), 0 * ph], 1)
+    gr.append(spray.jets(r, J, 260, o_, np.stack([2.6 * q * np.cos(ph), 1.6 + 2.2 * q * np.sin(ph), r.gamma(3.0, 1.7, J)], 1), T - .13 + .04 * q + r.exponential(.05, J), .16, .7, .5))
     spray.save(gr)
-    # ---- gulls
+    # ---- a small sailing boat far out on the path of the sun
+    m, N = material("sail")
+    output(N, haze(N, N.n("ShaderNodeMixShader", {0: .55, 1: N.n("ShaderNodeBsdfDiffuse", {"Color": (.62, .50, .38, 1)}), 2: N.n("ShaderNodeBsdfTranslucent", {"Color": (.80, .58, .38, 1)})})))
+    m2, N = material("hull")
+    output(N, haze(N, N.n("ShaderNodeBsdfPrincipled", {"Base Color": (.045, .022, .014, 1), "Roughness": .5})))
+    q = np.linspace(0, 1, 24); a_ = np.linspace(0, np.pi, 12)
+    wd_ = 1.35 * np.sin(np.pi * np.clip(q * .93 + .05, 0, 1)) ** .7
+    sheer = .75 + .9 * (2 * q - 1) ** 2 + .25 * q
+    H_ = np.stack([np.repeat((q * 9 - 4.5)[:, None], 12, 1), wd_[:, None] * np.cos(a_), np.where(np.isin(np.arange(12), (0, 11)), sheer[:, None], sheer[:, None] - (sheer + .35)[:, None] * np.sin(a_) ** .8)], -1)
+    hull = mesh_obj("hull", H_.reshape(-1, 3), grid_faces(24, 12), m2)
+
+    def pole(p, q_, w):
+        p, q_ = np.array(p, float), np.array(q_, float); d = (q_ - p) / np.linalg.norm(q_ - p)
+        u_ = np.cross(d, [0, 1, 0]); u_ /= np.linalg.norm(u_); v_ = np.cross(d, u_); an = np.linspace(0, 2 * np.pi, 8, endpoint=False)
+        ring = w * (np.outer(np.cos(an), u_) + np.outer(np.sin(an), v_))
+        return mesh_obj("pole", np.concatenate([p + ring, q_ + ring * .6]), grid_faces(2, 8, True), m2)
+
+    def sail(a0, b0, c0, belly):
+        U, V_ = np.meshgrid(np.linspace(0, 1, 14), np.linspace(0, 1, 14), indexing="ij")
+        a0, b0, c0 = (np.array(x_, float) for x_ in (a0, b0, c0))
+        P = a0 + (b0 - a0) * V_[..., None] + (c0 - a0) * (U * (1 - V_))[..., None]
+        P[..., 1] += belly * np.sin(np.pi * U) * np.sin(np.pi * V_ ** .8)
+        return mesh_obj("sail", P.reshape(-1, 3), grid_faces(14, 14), m)
+    boat = [hull, pole((.6, 0, .3), (.4, 0, 11.0), .11), pole((.6, 0, 1.9), (-4.2, .5, 2.0), .07), sail((.45, 0, 2.0), (.40, 0, 10.7), (-4.1, .5, 2.1), .9), sail((4.6, 0, 1.6), (.5, 0, 9.4), (.9, .5, 1.9), .8)]
+    root = link(bpy.data.objects.new("boat", None))
+    for o in boat:
+        o.parent = root
+        if o.data.polygons: o.data.shade_smooth()
+    # ---- gulls, wheeling over the water
     m, N = material("gull")
-    output(N, haze(N, N.n("ShaderNodeBsdfPrincipled", {"Base Color": (.55, .55, .58, 1), "Roughness": .8})))
-    NG = 7
-    gp = np.stack([r.uniform(-30, 26, NG), r.uniform(55, 95, NG), r.uniform(9, 24, NG)], 1)
-    gph, gv = r.uniform(0, 6.28, NG), r.uniform(.8, 1.2, NG)
-    xs = np.array([-1, -.72, -.42, -.10, .10, .42, .72, 1.0])
-    ch = np.array([.02, .13, .19, .17, .17, .19, .13, .02])
-    gF = np.concatenate([grid_faces(8, 2) + i * 22 for i in range(NG)] + [np.array([[16, 17, 18, 19], [16, 19, 21, 20]]) + i * 22 for i in range(NG)])
-    gulls = mesh_obj("gulls", np.zeros((NG * 22, 3)), gF, m)
+    tone = N.attr("tone")
+    col = N.mix(N.step(.45, .55, tone), (.78, .78, .77), (.30, .32, .35))
+    col = N.mix(N.step(1.4, 1.6, tone), col, (.025, .025, .028)); col = N.mix(N.step(2.4, 2.6, tone), col, (.70, .36, .05))
+    pr = N.n("ShaderNodeBsdfPrincipled", {"Base Color": col, "Roughness": .7})
+    output(N, haze(N, N.n("ShaderNodeMixShader", {0: .30, 1: pr, 2: N.n("ShaderNodeBsdfTranslucent", {"Color": N.mix(.35, col, (.9, .8, .7))})})))
+    # position when he is at the top of the leap, heading, speed, wing phase
+    top = eye_at(T / 2)
+    bird = [((-1.6, 8.5, 1.05), 1.15, 2.6, .2), ((2.6, 11.5, 1.9), 1.30, 2.4, 2.1), ((-5.6, 14, 2.6), .95, 2.5, 4.0), ((5.8, 17, .9), 1.5, 2.3, 1.1),
+            ((-12, 25, 4.4), 1.0, 2.6, 3.2), ((9, 28, 5.6), -1.2, 2.4, 5.0), ((-3, 34, 3.2), 1.3, 2.7, .9), ((15, 38, 3.0), -1.0, 2.4, 2.7),
+            ((-19, 44, 7.5), 1.2, 2.6, 4.6), ((3, 55, 8.0), -1.3, 2.5, 1.7), ((24, 60, 6.0), -.9, 2.6, 3.7), ((-30, 70, 9.0), 1.1, 2.7, .4)]
+    NG, NS, NC = len(bird), 27, 8
+    sp_ = np.linspace(-1, 1, NS); as_ = np.abs(sp_)
+    chord = np.interp(as_, [0, .10, .30, .45, .70, .90, 1], [.23, .22, .20, .20, .145, .075, .012])
+    lead = np.interp(as_, [0, .10, .42, .70, 1], [.05, .07, .15, .07, -.20])
+    cq = np.array([0, .12, .45, 1, 1, .45, .12, 0]); ct = np.array([0, 1, .75, .02, -.02, -.25, -.3, 0]) * .016
+    BU = np.array([-.50, -.42, -.30, -.16, 0, .12, .20, .26, .305, .335, .40]); BR = np.array([.004, .016, .040, .066, .078, .066, .050, .046, .036, .014, .003])
+    BZ = np.array([.02, .015, .005, 0, 0, .008, .022, .032, .030, .022, .012])
+    an_ = np.linspace(0, 2 * np.pi, 10, endpoint=False)
+    body = np.stack([np.repeat(BR[:, None], 10, 1) * np.cos(an_) * np.where(BU < -.35, 2.6, 1)[:, None], np.repeat(BU[:, None], 10, 1), BZ[:, None] + BR[:, None] * np.sin(an_) * np.where(BU < -.35, .5, 1)[:, None]], -1).reshape(-1, 3)
+    nv = NS * NC + len(body)
+    F1, F2 = grid_faces(NS, NC, True), grid_faces(len(BU), 10, True) + NS * NC
+    gulls = mesh_obj("gulls", np.zeros((NG * nv, 3)), np.concatenate([np.concatenate([F1, F2]) + i * nv for i in range(NG)]), m)
+    gulls.data.shade_smooth()
+    tn = np.concatenate([np.where(np.repeat(as_, NC) > .86, 2, 1.0) * 1.0, np.where(np.repeat(BU, 10) > .33, 3, 0.0)])
+    set_attr(gulls, "tone", np.tile(tn, NG))
 
     def gpose(t):
         V = []
-        for i in range(NG):
-            fl = np.sin(t * 5.2 * gv[i] + gph[i]) * (.35 + .65 * (np.sin(t * .8 + gph[i]) > -.2))
-            z = np.abs(xs) * .55 * fl + .20 * np.sin(np.abs(xs) * 3.0) - .15 * xs ** 2
-            sw = -.22 * np.abs(xs) ** 1.5
-            wing = np.stack([np.stack([xs, sw + ch, z], 1), np.stack([xs, sw - ch * .8, z], 1)], 1).reshape(-1, 3)
-            body = np.array([[-.07, .30, .02], [.07, .30, .02], [.10, -.05, -.03], [-.10, -.05, -.03], [-.09, -.42, 0], [.09, -.42, 0]])
-            v = np.concatenate([wing, body]) * .85
-            an = .9 + .35 * np.sin(gph[i])
-            R_ = np.array([[np.cos(an), np.sin(an), 0], [-np.sin(an), np.cos(an), 0], [0, 0, 1]])
-            V.append(v @ R_.T + gp[i] + np.array([np.sin(an), np.cos(an), .05]) * 2.2 * t * gv[i])
+        for (p, hd, v, fz) in bird:
+            beat = .25 + .75 * smooth(-.3, .5, np.sin(t * 1.1 + fz * 1.7))               # beats, then glides
+            w = t * 7.2 + fz
+            a1, a2 = .14 + .36 * beat * np.sin(w), -.22 + .36 * beat * np.sin(w - .9)    # shoulder and wrist
+            s1, s2 = np.minimum(as_, .42), np.maximum(as_ - .42, 0)
+            xw = np.sign(sp_) * (s1 * np.cos(a1) + s2 * np.cos(a1 + a2)); zw = s1 * np.sin(a1) + s2 * np.sin(a1 + a2)
+            wing = np.stack([np.repeat(xw[:, None], NC, 1), lead[:, None] - chord[:, None] * cq + 0, zw[:, None] + ct * (chord[:, None] / .2) + .02], -1).reshape(-1, 3)
+            q_ = np.concatenate([wing, body]) * [.68, .72, .72]
+            bank = .22 * np.sin(t * .9 + fz)
+            Rb = np.array([[np.cos(bank), 0, np.sin(bank)], [0, 1, 0], [-np.sin(bank), 0, np.cos(bank)]])
+            Rz = np.array([[np.cos(hd), np.sin(hd), 0], [-np.sin(hd), np.cos(hd), 0], [0, 0, 1]])
+            V.append(q_ @ Rb.T @ Rz.T + top + np.array(p) + np.array([np.sin(hd), np.cos(hd), 0]) * v * (t - T / 2) + [0, 0, .10 * np.sin(t * 1.3 + fz) - .03 * beat * np.sin(w)])
         set_verts(gulls, np.concatenate(V))
 
     def update(f):
         t = f / FPS
         X, Y = c.matrix_world.translation[:2]
-        ox = float(leap(.6)[0]) + 1.2                          # where it came out
-        lx, ly = leap(TC)[:2]
-        t1, t2 = max(t - .30, 0), max(t - TC, 0)
-
-        def ell(x, y):                                         # distance from the landed body's axis
-            return np.hypot(np.maximum(np.abs(x - lx) - 2.4, 0), y - ly)
-
-        def ex(x, y):
-            d, e = np.hypot(x - ox, y - Y0), ell(x, y)
-            up = .55 * np.exp(-((t - .30) / .26) ** 2) * np.exp(-(d / 1.5) ** 2)
-            up = up + .20 * np.exp(-((d - 1.9 * t1 - .7) / .7) ** 2) * np.exp(-t1 * .8) * (t1 > 0)
-            up = up + (t2 > 0) * ((.13 + .13 * np.sin(x * 2.3 + 1) * np.sin(x * .9 + y * 1.7)) * np.exp(-((e - 3.2 * t2 - .8) / .75) ** 2) * np.exp(-.9 * t2) * smooth(0, .15, t2) - .45 * np.exp(-(e / 1.1) ** 2) * smooth(0, .2, t2) * np.exp(-1.6 * t2))
-            return up
-        z = sea.pose(t * .7, X, Y, ex)
+        L = eye_at(T)
+        z = sea.pose(t * .6, X, Y)
         x, y = sea.xy
-        d, e = np.hypot(x - ox, y - Y0), ell(x, y)
-        fo = .80 * smooth(.15, .7, t) * np.exp(-(d / (1.5 + .9 * t1)) ** 2) * np.exp(-.12 * t1)
-        fo += 1.25 * smooth(-.02, .12, t - TC) * np.exp(-(e / (1.5 + 3.4 * t2)) ** 2)
-        fo += .6 * np.exp(-(np.hypot(x, y - .5) / (1.3 + .8 * t)) ** 2) * np.exp(-t)
+        fo = .9 * np.exp(-(np.hypot(x, y - .8) / (1.6 + .7 * t)) ** 2) * np.exp(-.25 * t)
         fo += .10 * smooth(.45, .85, z)
         set_attr(sea.o, "foam", fo)
-        set_value("time", t * .6)
-        bull.pose(t, pitch=float(arch(t)), amp=.018)
+        set_value("time", t * .5)
+        root.matrix_world = body_matrix((6.0 - .5 * t, 175, -.12 + .10 * np.sin(t * 1.4)), (-.93, .28, .03 * np.sin(t * 1.2)), .10 + .03 * np.sin(t * 1.0 + 1))
         gpose(t)
     return update, dict(samples=24, rays=None, sun=AIR_SUN, spray=True)
 

@@ -14,7 +14,7 @@ os.environ["ORCA_OUT"] = OUT
 SCALE = os.environ.get("ORCA_SCALE", "0.75")
 NW = int(os.environ.get("ORCA_WORKERS", os.cpu_count()))
 # shot, last frame that is visible, samples per pixel (OpenImageDenoise cleans up)
-PLAN = [("eye", 103, 10), ("breach", 95, 12), ("pod", 137, 7), ("rise", 43, 7), ("kelp", 95, 7), ("ice", 113, 8), ("plunge", 46, 7)]
+PLAN = [("eye", 103, 10), ("breach", 95, 12), ("pod", 137, 7), ("rise", 43, 8), ("kelp", 95, 7), ("ice", 113, 8), ("plunge", 46, 7)]
 
 
 def parallel(cmds):
