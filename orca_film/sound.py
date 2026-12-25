@@ -14,6 +14,8 @@ DUR = 28.0
 N = int(SR * DUR)
 rng = np.random.default_rng(42)
 T0 = {s: shot_start(s) / FPS for s, _ in SHOTS}
+FISH = T0["swim"] + 8.9                          # he goes through the herring
+DIVE, RISE = T0["swim"] + 10.0, T0["breach"] - 44 / FPS
 SWIM = .55                                                 # tail beats per second
 
 
@@ -199,7 +201,7 @@ NOTE = lambda n: 440 * 2 ** ((n - 69) / 12)
 def compose():
     t = np.arange(N) / SR
     dry, sea, music, air = Mix(), Mix(), Mix(), Mix()
-    rise, br, pl = T0["rise"], T0["breach"], T0["plunge"]
+    rise, br, pl = RISE, T0["breach"], T0["plunge"]
     under = seg(t, [(0, 1), (br - .06, 1), (br + .05, 0), (pl - .10, 0), (pl + .05, 1), (28, 1)])
     # --- ocean bed
     bed = np.stack([filt(noise(DUR, .9), "lowpass", 420) for _ in range(2)], 1)
@@ -209,12 +211,6 @@ def compose():
     deep = seg(t, [(0, .5), (4.3, .7), (10, .75), (14, .45), (19, .55), (rise + 1.8, .9), (br, .9), (28, .8)])
     sea.b += bed * (deep * (.7 + .3 * sw) * under)[:, None] * .20
     sea.b += lap * (seg(t, [(0, .16), (4.4, .20), (10, .22), (14, .08), (18.5, .10), (br - .1, .55), (pl, .4), (28, .12)]) * sw * under)[:, None] * .55
-    # snapping-shrimp crackle in the kelp
-    cr = np.zeros(N)
-    for _ in range(330):
-        i = int(rng.uniform(T0["kelp"] - .4, T0["ice"] + .6) * SR); L = 90
-        cr[i:i + L] += rng.normal(size=L) * np.exp(-np.arange(L) / 14) * rng.uniform(.1, 1) ** 2
-    dry.add(filt(cr, "highpass", 2200), 0, .13, np.sin(t * 2.3) * .6)
     # --- heart: slow, then accelerating into the leap
     beats = [.35, 1.5, 2.6, 3.55, 14.9, 16.3, 17.6, 18.65, 19.35, 19.9, 20.3]
     for b in beats:
@@ -223,14 +219,12 @@ def compose():
     # --- eye opening: soft wet creak, then the dive into the pupil
     dry.add(whoosh(1.3, 160, 620), .30, .16)
     dry.add(filt(bubbles(.5, 30, 500, 1600)[:, 0], "lowpass", 1500), 2.5, .07)
-    dry.add(whoosh(2.0, 90, 900, .86), T0["pod"] - 1.75, .42)
+    dry.add(whoosh(2.0, 90, 900, .86), T0["swim"] - 1.75, .42)
     sub = tt(2.6)
-    dry.add(np.sin(2 * np.pi * (62 * sub - 6.5 * sub ** 2)) * np.exp(-sub * 1.7) * np.minimum(1, sub / .01), T0["pod"] - .06, .55)
+    dry.add(np.sin(2 * np.pi * (62 * sub - 6.5 * sub ** 2)) * np.exp(-sub * 1.7) * np.minimum(1, sub / .01), T0["swim"] - .06, .55)
     # --- tail beats
-    for shot, rate, g in (("pod", SWIM, .17), ("kelp", .95, .24), ("ice", .45, .13)):
-        d = shot_len(shot) / FPS
-        for i in range(int(d * rate * 2)):
-            dry.add(whoosh(.9 / (rate * 2) + .25, 120, 520 + 260 * (rate > .8), .45), T0[shot] + i / (rate * 2), g * rng.uniform(.7, 1), .35 * (-1) ** i)
+    for i in range(int(14.2 * SWIM * 2)):
+        dry.add(whoosh(.9 / (SWIM * 2) + .25, 120, 520, .45), T0["swim"] + i / (SWIM * 2), .17 * rng.uniform(.7, 1), .35 * (-1) ** i)
     # --- calls: mother, calf, bull
     M = orca_call([(0, 620), (.18, 980), (.55, 860), (.8, 1240), (1, 760)], 1.15)
     C = orca_call([(0, 1500), (.3, 2150), (.6, 1750), (1, 2700)], .62, harm=7, bright=1.5, vib=8)
@@ -243,23 +237,10 @@ def compose():
     # --- school of fish parting around us
     sh = np.stack([sweep_filter(noise(2.0, .1), 900, 4200, 1.0), sweep_filter(noise(2.0, .1), 1100, 3700, 1.0)], 1)
     k = np.linspace(0, 1, len(sh)); trem = .6 + .4 * np.sin(2 * np.pi * 17 * tt(2.0) + 3 * np.sin(2 * np.pi * 3 * tt(2.0)))
-    dry.add(sh / np.abs(sh).max() * (np.sin(np.pi * k) ** 2 * trem)[:, None], T0["kelp"] + 1.3, .20)
-    # --- under the ice: groans, cracks and distant echolocation in a frozen cathedral
-    ic = T0["ice"]
-    for at, d, f0, f1, g, p in ((.25, 1.7, 210, 74, .26, -.5), (1.75, 2.1, 96, 168, .22, .55), (3.05, 1.5, 260, 90, .22, -.1)):
-        u = tt(d); k = u / d
-        f = f0 * (f1 / f0) ** k * (1 + .05 * np.convolve(rng.normal(size=len(u)), np.hanning(2400) / 60, "same"))
-        ph = 2 * np.pi * np.cumsum(f) / SR
-        stick = .5 + .5 * np.sign(np.sin(ph * .125 + 2 * np.sin(ph * .013)))         # stick-slip friction
-        x = sum(np.sin(ph * h + h) / h ** .8 for h in range(1, 9)) * (.45 + .55 * np.convolve(stick, np.ones(90) / 90, "same"))
-        dry.add(x / np.abs(x).max() * env(len(u), .25, .7), ic + at, g, p)
-    for at, g, p in ((.12, .30, .4), (1.30, .16, -.7), (2.62, .26, .2), (2.80, .12, .3), (4.0, .15, -.4)):
-        u = tt(.9)
-        x = filt(rng.normal(size=len(u)), "bandpass", [700, 6000]) * np.exp(-u * 60)
-        x += .5 * np.sin(2 * np.pi * (900 * u + 1500 * (1 - np.exp(-u * 26)) / 26)) * np.exp(-u * 13)     # dispersive "pew" of cracking ice
-        dry.add(x / np.abs(x).max(), ic + at, g * .55, p)
-    for at, r0, r1, g, p in ((.9, 14, 45, .085, .65), (2.3, 20, 90, .075, -.55), (3.6, 12, 60, .07, .1)):
-        dry.add(filt(clicks(.75, r0, r1), "lowpass", 6500), ic + at, g, p)
+    dry.add(sh / np.abs(sh).max() * (np.sin(np.pi * k) ** 2 * trem)[:, None], FISH - 1.0, .26)
+    # --- echolocation: slow clicks into the haze, a buzz as the school comes near, the family above him
+    for at, r0, r1, g, p in ((FISH - 3.3, 12, 40, .085, .1), (FISH - 1.9, 25, 110, .080, .0), (DIVE + 1.4, 14, 50, .055, -.55), (DIVE + 2.9, 12, 60, .05, .4)):
+        dry.add(filt(clicks(.75, r0, r1), "lowpass", 6500), at, g, p)
     # --- the rise
     dry.add(whoosh(2.1, 110, 2600, .90), br - 1.98, .72)
     dry.add(bubbles(1.9, 170), rise, .24)
@@ -312,7 +293,7 @@ def compose():
     def drum(f=46):
         u = tt(1.6)
         return np.sin(2 * np.pi * (f * u + 55 * (1 - np.exp(-u * 22)) / 22)) * np.exp(-u * 3.8) + .12 * filt(noise(1.6, .5), "lowpass", 700) * np.exp(-u * 16)
-    for at, g in ((T0["kelp"], .42), (T0["kelp"] + 1.0, .28), (T0["kelp"] + 1.5, .32), (T0["kelp"] + 2.0, .38), (T0["kelp"] + 3.0, .30), (T0["kelp"] + 3.5, .36),
+    for at, g in ((FISH - 1.9, .30), (FISH - .9, .34), (FISH - .4, .38), (FISH, .46), (FISH + .9, .30), (DIVE + .2, .34),
                   (rise, .4), (rise + .5, .42), (rise + 1.0, .46), (rise + 1.33, .5), (rise + 1.58, .55), (br, 1.0), (br + 1.75, .55)):
         music.add(drum(), at, g * .62)
     # --- spaces: the sea is a huge dark hall, the air is open
@@ -333,7 +314,7 @@ def compose():
     # glue: slow RMS compressor + soft limiter
     e = np.sqrt(np.maximum(filt((out ** 2).mean(1), "lowpass", 3, 1), 1e-9))
     out = out * (np.maximum(e, .16) / .16)[:, None] ** -.25
-    # dramatic arc: intimate eye, hushed ice, full-scale breach
+    # dramatic arc: intimate eye, hushed dive, full-scale breach
     out *= seg(t, [(0, .75), (4, .8), (4.6, .8), (10, .85), (11, .95), (14, .95), (14.4, .72), (18.6, .78), (br - .1, 1.0), (br, 1.45), (br + 3.9, 1.3), (pl + .3, 1.15), (28, .75)])[:, None]
     out *= .95 / np.percentile(np.abs(out), 99.9)
     out = np.tanh(out * 1.05)

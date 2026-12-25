@@ -47,14 +47,9 @@ class Gobo:
     """Invisible sheet just under the surface that filters the sun light through
     the caustic pattern, so every object receives it with correct shadows."""
 
-    def __init__(self, z=-.25, size=260, tile=4.6, contrast=1.0, ice=False):
+    def __init__(self, z=-.25, size=260, tile=4.6, contrast=1.0):
         self.c = caustics()
         self.img = bpy.data.images.new("caustic", CN, CN, float_buffer=True, is_data=True)
-        if ice:
-            op = ice_field()[0]
-            im = bpy.data.images.new("ice", *op.shape, float_buffer=True, is_data=True)
-            px = np.ones((*op.shape, 4), np.float32); px[..., :3] = op.T[..., None]   # image rows run along y
-            im.pixels.foreach_set(px.ravel()); im.update()
         m, N = material("gobo")
         p = N.n("ShaderNodeNewGeometry", out="Position")
         def tex(scale, rot):
@@ -65,9 +60,6 @@ class Gobo:
         s = N.m("ADD", N.m("MULTIPLY", a, .65), N.m("MULTIPLY", b, .35))
         s = N.m("MULTIPLY", N.m("POWER", s, 1.55 * contrast), .21)
         s = N.m("MINIMUM", s, 1.0)
-        if ice:
-            mp = N.n("ShaderNodeMapping", {"Vector": p, "Scale": (1 / ICE_TILE,) * 3})
-            s = N.m("MULTIPLY", s, N.m("ADD", .02, N.n("ShaderNodeTexImage", {"Vector": mp}, out=None, image=im).outputs[0]))
         output(N, N.n("ShaderNodeBsdfTransparent", {"Color": s}))
         q = size
         o = mesh_obj("gobo", np.array([[-q, -q, z], [q, -q, z], [q, q, z], [-q, q, z]], float), np.array([[0, 1, 2, 3]]), m)
@@ -81,39 +73,6 @@ class Gobo:
         px[..., :3] = a[..., None]
         self.img.pixels.foreach_set(px.ravel())
         self.img.update()
-
-
-# ------------------------------------------------------------------ sea ice
-ICE_TILE = 46.0
-
-
-def ice_field(n=1024):
-    """Periodic pack ice: returns (openness 0..1, thickness in metres), n x n
-    samples of an ICE_TILE metre tile. Floes are warped Voronoi cells."""
-    path = os.path.join(OUT, "ice.npy")
-    if os.path.exists(path):
-        return np.load(path)
-    from scipy.spatial import cKDTree
-    from creatures import fbm
-    os.makedirs(OUT, exist_ok=True)
-    r = np.random.default_rng(17)
-    c = r.uniform(0, 1, (34, 2))
-    tiles = np.concatenate([c + [i, j] for i in (-1, 0, 1) for j in (-1, 0, 1)])
-    g = (np.arange(n) + .5) / n
-    X, Y = np.meshgrid(g, g, indexing="ij")
-    w1, w2, w3 = fbm(n, 3.0, 61), fbm(n, 3.0, 62), fbm(n, 2.5, 63)
-    d, i = cKDTree(tiles).query(np.stack([X + .011 * w1, Y + .011 * w2], -1), k=2)
-    i %= len(c)
-    edge = (d[..., 1] - d[..., 0]) * ICE_TILE * .5                # metres to the floe edge
-    a, b = np.minimum(i[..., 0], i[..., 1]), np.maximum(i[..., 0], i[..., 1])
-    pair = np.modf(np.sin(a * 12.9898 + b * 78.233) * 43758.5453)[0]
-    width = np.where(np.abs(pair) > .52, .10 + 1.0 * (np.abs(pair) - .52), .03)   # some leads are wide, most are hairlines
-    op = 1 - smooth(width, width + .14, edge)
-    base = r.uniform(.8, 2.0, len(c))[i[..., 0]]
-    th = (base + .32 * w3 + .16 * np.abs(w1)) * smooth(0, 1.1, edge + .25) + .12
-    out = np.stack([op, np.clip(th, .1, 4)]).astype(np.float32)
-    np.save(path, out)
-    return out
 
 
 # ------------------------------------------------------------------ waves

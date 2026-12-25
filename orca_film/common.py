@@ -9,8 +9,7 @@ W, H = 1920, 816                 # 2.35:1 picture, letter-boxed to 1080p in the 
 OUT = os.environ.get("ORCA_OUT", os.path.join(os.path.dirname(os.path.abspath(__file__)), "build"))
 
 # name, number of frames  -> 672 frames == exactly 28 s
-SHOTS = [("eye", 104), ("pod", 138), ("kelp", 96), ("ice", 114),
-         ("rise", 44), ("breach", 96), ("plunge", 80)]
+SHOTS = [("eye", 104), ("swim", 392), ("breach", 96), ("plunge", 80)]
 assert sum(n for _, n in SHOTS) == 28 * FPS
 
 

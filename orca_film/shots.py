@@ -1,4 +1,4 @@
-"""The seven shots. Every builder returns update(frame) and render settings."""
+"""The four shots. Every builder returns update(frame) and render settings."""
 import numpy as np
 from common import *
 import ocean as oc
@@ -11,9 +11,6 @@ from scipy.interpolate import PchipInterpolator
 
 BLUE = dict(down=(.0020, .013, .026), mid=(.012, .075, .115), up=(.050, .20, .26), glow=(.26, .38, .37))
 NORTH = dict(down=(.0025, .016, .024), mid=(.014, .080, .098), up=(.060, .21, .23), glow=(.26, .36, .33))
-GREEN = dict(down=(.004, .018, .018), mid=(.020, .105, .105), up=(.075, .26, .22), glow=(.46, .54, .36))
-RISE = dict(down=(.0015, .010, .024), mid=(.006, .055, .105), up=(.014, .110, .180), glow=(.20, .32, .32))
-POLAR = dict(down=(.0012, .009, .017), mid=(.007, .047, .070), up=(.030, .125, .160), glow=(.13, .24, .25))
 
 
 def rel_dir(yaw, pitch):
@@ -99,21 +96,37 @@ def open_water(pal, k, sun_e=11, skyl=1.0, amp=.26, seed=1, fill=1.0, tile=2.2, 
     return fog, tint, sea, Gobo(tile=tile, contrast=soft)
 
 
-# ================================================================== 2  THE POD
-def pod(n):
-    fog, tint, sea, gobo = open_water(BLUE, .058, sun_e=13)
+# ================================================================== 2  THE SWIM
+def swim(n):
+    """One unbroken take, one place: beside the family, through the herring,
+    down under everybody, then straight up to the light."""
+    fog, tint, sea, gobo = open_water(BLUE, .055, sun_e=13)
     skin = orca_material(fog, tint)
     snow = Snow(fog)
+    T = n / FPS
     V = 2.6
+    tq = np.linspace(-1, T + 2, 1200)
+    sp_ = PchipInterpolator([-1, 6, 8, 9.6, 12, 13, 14.5, T + 2], [V, V, 2.9, 2.7, 1.8, 2.0, 2.9, 3.5])(tq)
+    yq = np.concatenate([[0], np.cumsum((sp_[1:] + sp_[:-1]) / 2 * np.diff(tq))]); yq -= np.interp(0, tq, yq)
+    zq = PchipInterpolator([-1, 6.2, 8.6, 10.5, 12, 13.1, 14.3, 15.3, T, T + 2], [-5.6, -5.6, -6.3, -9.8, -12.6, -12.9, -10.3, -5.7, -.35, 6])
+    tilt = PchipInterpolator([-1, 6.2, 8.6, 10.1, 11.5, 12.7, 14.0, T + 1], [0, 0, -.04, -.27, .06, .54, .80, .94])
+    turn = PchipInterpolator([-1, 6.2, 8.4, 11, 13, T + 1], [0, 0, -.27, -.27, -.17, -.17])
+    lean = PchipInterpolator([-1, 7.4, 9.6, 11.2, 13.2, 15.6, T + 1], [0, 0, .20, -.12, .26, 0, 0])
+    Y = lambda t: np.interp(t, tq, yq)
+
+    def path(t):
+        return np.array([0, Y(t), float(zq(t))])
 
     def cam(f):
         t = f / FPS
         b, p, r = swim_bob(t)
         # orca eyes look sideways: start on mother and calf (left), sweep across
-        # the sun to meet the bull (right), then settle ahead
-        yaw = lerp(-1.02, .80, smooth(1.5, 3.7, t)) - .55 * smooth(4.0, 5.9, t)
-        pit = .02 + .17 * np.sin(np.pi * smooth(1.5, 3.9, t)) + .05 * smooth(4.2, 5.7, t)
-        return look_matrix((0, V * t, -5.6 + b), rel_dir(yaw, pit + p), r + .10 * np.sin(np.pi * smooth(1.6, 3.8, t)))
+        # the sun to meet the bull (right), then ahead for the hunt, down, and up
+        yaw = lerp(-1.02, .80, smooth(1.5, 3.7, t)) - .55 * smooth(4.0, 5.9, t) + float(turn(t))
+        pit = .02 + .17 * np.sin(np.pi * smooth(1.5, 3.9, t)) + .05 * smooth(4.2, 5.7, t) + float(tilt(t))
+        up = smooth(14.2, T, t)
+        roll = r + .10 * np.sin(np.pi * smooth(1.6, 3.8, t)) + float(lean(t)) + .025 * up * np.sin(t * 9)
+        return look_matrix(path(t) + [0, 0, b * (1 - up)], rel_dir(yaw, pit + p * (1 + .5 * up)), roll)
     c = camera(cam, n, 20)
     pal = []
 
@@ -126,81 +139,36 @@ def pod(n):
             return body_matrix(p, d, roll(t))
         bake(a.o, fn, n)
         pal.append(a)
-    add("mother", 6.4, False, 1.7, lambda t: (-6.6 + .10 * t, V * t + 4.3 + .30 * t, -5.2 + .25 * np.sin(t * .7 + 1)), .55)
+
+    def yf(t, v):
+        """They overtake him slowly, then hold their distance while he dives below them."""
+        return V * t + v * (t if t < 5 else 5 + 1.1 * (1 - np.exp(-(t - 5) / 1.1)))
+    add("mother", 6.4, False, 1.7, lambda t: (-6.6 + .10 * t + 2.9 * smooth(8.5, 13, t), yf(t, .30) + 4.3, -5.2 + .25 * np.sin(t * .7 + 1) + .5 * smooth(8, 12, t)), .55)
     # the calf peels away from her and rolls to look at us
-    add("calf", 2.9, False, .5, lambda t: (-4.3 + .9 * smooth(.3, 2.4, t) + .15 * np.sin(t * 1.3), V * t + 2.0 + .55 * t, -6.5 + .55 * smooth(.2, 2.4, t) + .12 * np.sin(t * 1.9)),
+    add("calf", 2.9, False, .5, lambda t: (-4.3 + .9 * smooth(.3, 2.4, t) + .15 * np.sin(t * 1.3) + 2.6 * smooth(8.5, 13, t), yf(t, .55) + 2.0, -6.5 + .55 * smooth(.2, 2.4, t) + .12 * np.sin(t * 1.9) + .5 * smooth(8, 12, t)),
         .85, .065, lambda t: .75 * np.sin(np.clip((t - .5) / 2.6, 0, 1) * np.pi))
     # the bull surges past on the right, close enough to touch
-    add("bull", 7.8, True, 0, lambda t: (4.6 + .06 * t, V * t - 5.2 + 2.15 * t, -5.5 + .22 * np.sin(t * .9)), .48)
-    add("far1", 6.4, False, 3.1, lambda t: (-10.0 + .2 * t, V * t + 22.0, -4.8 + .3 * np.sin(t * .6)), .5, lod=1)
-    add("far2", 6.6, False, 4.4, lambda t: (7.5 - .1 * t, V * t + 17, -3.9 + .3 * np.sin(t * .8 + 2)), .5, lod=1)
-    add("far3", 6.2, False, 5.4, lambda t: (1.0 + .2 * t, V * t + 21, -6.4 + .3 * np.sin(t * .7 + 1)), .5, lod=1)
-
-    def update(f):
-        t = f / FPS
-        sea.pose(t, *c.matrix_world.translation[:2])
-        gobo.pose(f)
-        set_value("time", t * .8)
-        for a in pal:
-            a.pose(t)
-        snow.pose(t, np.array(c.matrix_world.translation))
-    return update, dict(samples=20, rays=dict(gain=.36, k=.034))
-
-
-# ================================================================== 3  THE HUNT THROUGH THE KELP
-def kelp(n):
-    fog, tint, sea, gobo = open_water(GREEN, .043, sun_e=7, seed=4)
-    skin = orca_material(fog, tint)
-    snow = Snow(fog, n=6000, seed=8)
-    r = np.random.default_rng(12)
-    V = 4.6
-    # floor
-    g = np.linspace(-1, 1, 260)
-    N0 = cr.fbm(512, 2.6, 5)
-    gx, gy = np.meshgrid(g * 60, g * 60 + 30, indexing="ij")
-    nz = cr.map_coordinates(N0, [(gx * 3) % 512, (gy * 3) % 512], order=1, mode="wrap")
-    zf = -15.2 + 1.0 * nz + .020 * gx ** 2 * (np.abs(gx) < 30) + 18 * (np.abs(gx) >= 30)
-    rock = cr.rock_material(fog, tint)
-    mesh_obj("floor", np.stack([gx, gy, zf], -1).reshape(-1, 3), grid_faces(260, 260), rock)
-    pl = [(x, y, -15 + .02 * x * x, R, zs) for x, y, R, zs in
-          [(-7, 14, 4.2, 1.1), (8.5, 20, 5.0, 1.3), (-12, 30, 6.5, 1.4), (6, 36, 4.0, .9), (15, 34, 7, 1.6), (-4, 44, 5, 1.0)]]
-    cr.rocks("rocks", pl, rock, 3)
-    # kelp: leave a winding lane for the swimmer
-    lane = lambda y: 1.6 * np.sin(y * .16)
-    roots = []
-    while len(roots) < 66:
-        x, y = r.normal(0, 7.5), r.uniform(1, 42)
-        if abs(x - lane(y)) < 1.7 or any((x - a) ** 2 + (y - b) ** 2 < 1.6 for a, b, _ in roots):
-            continue
-        roots.append((x, y, -15.0 + .02 * x * x))
-    kp = cr.Kelp(roots, r.uniform(-1.8, -.4, len(roots)), cr.kelp_material(fog, tint), 2)
-
-    def path(t):
-        y = V * t + .35 * t * t
-        return np.array([lane(y) * .95, y, -8.6 + .9 * np.sin(t * .9 + .3)])
-
-    def cam(f):
-        t = f / FPS
-        b, p, r_ = swim_bob(t, .8, .05)
-        d = path(t + .45) - path(t)
-        bank = -.32 * np.cos((V * t + 1) * .16 + .6) * smooth(0, .4, t + .3)
-        return look_matrix(path(t) + [0, 0, b], d + np.array([0, 0, .10 + p * d[1]]), bank + r_)
-    c = camera(cam, n, 18)
-    # herring ball that splits open around us
-    M = 1300
-    sch = cr.School(M, cr.fish_material(fog, tint), .46, 4)
+    add("bull", 7.8, True, 0, lambda t: (4.6 + .06 * t + .6 * smooth(7, 9, t) - 1.0 * smooth(9.5, 13, t), yf(t, 2.15) - 5.2, -5.5 + .22 * np.sin(t * .9) + 1.1 * smooth(8, 12, t)), .48)
+    add("far1", 6.4, False, 3.1, lambda t: (-10.0 + .2 * t, yf(t, 0) + 22.0, -4.8 + .3 * np.sin(t * .6)), .5, lod=1)
+    add("far2", 6.6, False, 4.4, lambda t: (7.5 - .1 * t, yf(t, 0) + 17, -3.9 + .3 * np.sin(t * .8 + 2)), .5, lod=1)
+    add("far3", 6.2, False, 5.4, lambda t: (1.0 + .2 * t, yf(t, 0) + 21, -6.4 + .3 * np.sin(t * .7 + 1)), .5, lod=1)
+    # ---- a school of herring comes out of the haze and splits open around him
+    r = np.random.default_rng(3)
+    M, TH = 1500, 8.9                                            # TH: the moment he goes through
+    sch = cr.School(M, cr.fish_material(fog, tint), .42, 4)
     e = r.normal(size=(M, 3)); e /= np.linalg.norm(e, axis=1, keepdims=True)
     e *= (r.uniform(.12, 1, M) ** .45)[:, None]
     jit = r.uniform(0, 6.28, (M, 3))
+    sy = PchipInterpolator([-2, TH, TH + .8, 12.6, 14, T + 2], np.array([.9 * (TH + 2), 0, 1.4, 13.2, 17.5, 26]) + Y(TH) + .6)
 
     def fishpos(t):
         w = .75 * t * (1.15 - .4 * np.linalg.norm(e[:, :2], axis=1))
         cs, sn = np.cos(w), np.sin(w)
         x, y, z = e.T
-        P = np.stack([(x * cs - y * sn) * 2.9, (x * sn + y * cs) * 4.4, z * 2.2], 1)
+        P = np.stack([(x * cs - y * sn) * 3.1, (x * sn + y * cs) * 4.2, z * 2.0], 1)
         P += .16 * np.sin(jit + t * np.array([2.1, 1.7, 2.6]))
-        P += np.array([lane(9.0 + 1.5 * t) * .95, 9.0 + 1.5 * t, -8.3])
-        cp = path(t) + (path(t + .1) - path(t)) * 4          # flee from a point ahead of us
+        P += np.array([.3, float(sy(t)), -6.2 + 1.9 * smooth(TH, 12.5, t)])
+        cp = path(t) + (path(t + .1) - path(t)) * 4          # flee from a point ahead of him
         d = P - cp
         d[:, 1] *= .62
         q = np.linalg.norm(d, axis=1, keepdims=True)
@@ -208,138 +176,35 @@ def kelp(n):
         d *= push
         d[:, 1] /= .62
         out = cp + d
-        out[:, 1] += 0
+        out[:, 2] = np.minimum(out[:, 2], -.6)
         return out
-    # a sister cuts across the lane, chasing
-    s = Orca("sister", skin, 6.0, False, 0, .95, .056)
-
-    def sp(t):
-        return np.array([4.6 - 2.1 * t + .10 * t * t, 6.6 + 5.5 * t, -9.2 + 1.0 * np.sin(t * .9) + .1 * t])
-    bake(s.o, lambda f: body_matrix(sp(f / FPS), sp(f / FPS + .05) - sp(f / FPS - .05), -.55 + .16 * f / FPS), n)
-
-    def update(f):
-        t = f / FPS
-        sea.pose(t, *c.matrix_world.translation[:2])
-        gobo.pose(f)
-        set_value("time", t * .8)
-        kp.pose(t * 1.3 + 3)
-        s.pose(t, yaw=.10)
-        P = fishpos(t)
-        sch.pose(t, P, (fishpos(t + .04) - P) / .04 + np.array([0, .8, 0]))
-        snow.pose(t, np.array(c.matrix_world.translation))
-    return update, dict(samples=20, rays=dict(gain=.42, k=.050))
-
-
-# ================================================================== 4  UNDER THE ICE
-def ice(n):
-    """The pod crosses beneath the pack ice; sunlight falls through the leads."""
-    sun = np.array([.30, .52, .80]); sun /= np.linalg.norm(sun)
-    fog, tint, wcol = water_groups(POLAR, .040, sun)
-    under_world(wcol, sky=(.55, .85, .95), sun_gain=40, sun=sun)
-    sun_light(26, sun=sun)
-    for e, d in ((.55, (0, 0, 1)), (.18, (-1, -.4, .1)), (.18, (1, -.4, .1)), (.10, (0, 0, -1))):
-        sun_light(e, (.50, .90, 1), 1.4, d)
-    gobo = Gobo(z=-.05, tile=2.4, ice=True)
-    sea = Waves(surface_from_below(fog, .35), amp=.03, seed=5, lmax=6)
-    sheet = cr.ice_sheet(fog)
-    skin = orca_material(fog, tint)
-    snow = Snow(fog, n=6000, box=8.0, seed=6, s=.35)
-    V = 2.3
-
-    def path(t):
-        return np.array([.5 * np.sin(t * .5), V * t, -7.6 + .30 * np.sin(t * .7)])
-
-    def cam(f):
-        t = f / FPS
-        b, p, r_ = swim_bob(t, .45, .06)
-        return look_matrix(path(t) + [0, 0, b], rel_dir(-.30 + .52 * smooth(.4, 4.4, t), .20 + p + .06 * np.sin(t * .6)), r_ + .07 * np.sin(t * .6))
-    c = camera(cam, n, 19)
-    pods = []
-    for i, (L, male, x0, y0, z0, vy, vx) in enumerate([(7.6, True, 3.6, 7.2, -5.8, 2.75, -.10), (6.2, False, -4.4, 7.6, -5.4, 2.45, .16),
-                                                         (3.0, False, -3.0, 6.6, -6.7, 2.55, .12), (6.4, False, -.6, 16.5, -4.6, 2.2, .1),
-                                                         (6.0, False, 6.8, 20.0, -6.2, 2.2, -.1)]):
-        a = Orca(f"p{i}", skin, L, male, i * 1.4, .45 if L > 4 else .75, lod=int(y0 > 12), fog=fog)
-        p0, v = np.array([x0, y0, z0]), np.array([vx, vy, .03])
-        bake(a.o, lambda f, p0=p0, v=v, i=i: body_matrix(p0 + v * f / FPS + [0, 0, .25 * np.sin(f / FPS * .8 + i)], v + [0, 0, .2 * np.cos(f / FPS * .8 + i)], .10 * np.sin(f / FPS * .7 + i * 2)), n)
-        pods.append(a)
+    # ---- bubbles hanging in the column he climbs
+    B = 5200
+    bub = Blobs("bub", B, bubble_material(fog), 2)
+    p0 = np.stack([r.normal(0, 2.4, B), Y(r.uniform(13.2, T + 1.5, B)) + r.normal(0, 1.6, B), r.uniform(-14, 0, B)], 1)
+    rad = .003 + .020 * r.power(.30, B)
 
     def update(f):
         t = f / FPS
         cp = np.array(c.matrix_world.translation)
         sea.pose(t, *cp[:2])
         gobo.pose(f)
-        set_value("time", t * .6)
-        for a in pods:
-            a.pose(t)
-        snow.pose(t, cp)
-    return update, dict(samples=20, rays=dict(gain=.55, k=.045, field="ice"), sun=sun)
-
-
-# ================================================================== 5  THE RISE
-def rise(n):
-    fog, tint, sea, gobo = open_water(RISE, .050, sun_e=9, skyl=.55, amp=.40, seed=2)
-
-    def path(t):
-        k = t / (n / FPS)
-        z = -17.5 + 17.2 * k ** 1.45
-        return np.array([.9 * np.sin(k * 1.6), 11.0 * k, z])
-
-    def cam(f):
-        t = max(f / FPS, 0.0)
-        k = t / (n / FPS)
-        pit = lerp(.72, .98, smooth(0, 1, k))
-        return look_matrix(path(t), rel_dir(.34 - .20 * k, pit), .55 * (1 - k) ** 1.5 + .04 * np.sin(t * 9))
-    c = camera(cam, n, 18)
-
-    def ap(t):                                             # the plume of our own last breath
-        k = t / (n / FPS)
-        return np.array([1.6 + .8 * k, 4.6 + 6.6 * k, -11.0 + 11.0 * k ** 1.1])
-    r = np.random.default_rng(4)
-    M = 5200
-    bub = Blobs("bub", M, bubble_material(fog), 2)
-    p0 = np.stack([r.normal(0, 2.6, M), r.uniform(0, 13, M), r.uniform(-17, 0, M)], 1)
-    tr = r.uniform(-.8, 1.8, M // 2)
-    off = r.normal(0, .85, (M // 2, 3))
-    rad = .003 + .022 * r.power(.30, M)
-
-    # a school of herring crosses the light and opens to let him through
-    M2 = 1100
-    sch = cr.School(M2, cr.fish_material(fog, tint), .34, 6)
-    e = r.normal(size=(M2, 3)); e /= np.linalg.norm(e, axis=1, keepdims=True)
-    e *= (r.uniform(.05, 1, M2) ** .5)[:, None]
-    ph = r.uniform(0, 6.28, (M2, 3))
-
-    def fishpos(t):
-        P = e * [4.6, 3.4, 1.0] + [-2.6 + 1.9 * t, 8.4, -4.4] + .14 * np.sin(ph + t * np.array([2.1, 1.7, 2.6]))
-        P[:, 2] += .5 * np.sin(P[:, 0] * .8 + t)
-        a_ = path(t); d_ = path(t + .05) - a_; d_ /= np.linalg.norm(d_)
-        q_ = P - a_; al = q_ @ d_; q_ = q_ - al[:, None] * d_                 # flee sideways from his line
-        m_ = np.linalg.norm(q_, axis=1, keepdims=True) + 1e-6
-        near = np.exp(-(np.maximum(al - .5, 0) / 4.0) ** 2)[:, None]
-        return P + q_ / m_ * near * 2.1 * np.exp(-(m_ / 1.8) ** 2)
-
-    def update(f):
-        t = f / FPS
-        P = fishpos(t); sch.pose(t, P, fishpos(t + .04) - fishpos(t - .04) + [.02, 0, 0])
-        sea.pose(t, *c.matrix_world.translation[:2])
-        gobo.pose(f)
         set_value("time", t * .8)
+        set_value("skyl", 1 - .5 * float(smooth(11.2, 14.5, t)))
+        set_value("fogk", .055 - .010 * float(smooth(11, T, t)))
+        for a in pal:
+            a.pose(t)
+        P = fishpos(t)
+        sch.pose(t, P, (fishpos(t + .04) - P) / .04 + np.array([0, 2.0, 0]))
         p = p0.copy()
-        p[:, 2] = -17 + (p[:, 2] + 17 + 1.6 * t) % 17
-        age = t - tr
-        q = np.array([ap(max(x, 0)) for x in tr]) + off * (1 + .5 * np.clip(age, 0, 3))[:, None] + np.stack([0 * age, 0 * age, 1.1 * np.clip(age, 0, 3)], 1) - np.array([.2, 1.6, 1.8])
-        p[: M // 2] = q
-        rr = rad.copy()
-        rr[: M // 2] *= (age > 0)
+        p[:, 2] = -14 + (p[:, 2] + 14 + 1.2 * t) % 14
         p[:, :2] += .05 * np.sin(p0[:, :2] * 7 + t * 5)
-        rr *= (p[:, 2] < -.35)
-        cp = np.array(c.matrix_world.translation)
-        rr *= smooth(.4, 1.1, np.linalg.norm(p - cp, axis=1))
-        bub.pose(p, rr)
-    return update, dict(samples=20, rays=dict(gain=.34, k=.034))
+        bub.pose(p, rad * (p[:, 2] < -.35) * smooth(.4, 1.1, np.linalg.norm(p - cp, axis=1)) * float(smooth(9.5, 12, t)))
+        snow.pose(t, cp)
+    return update, dict(samples=20, rays=dict(gain=.40, k=.048))
 
 
-# ================================================================== 6  THE BREACH
+# ================================================================== 3  THE BREACH
 AIR_SUN = np.array([.10, .985, .135]); AIR_SUN = AIR_SUN / np.linalg.norm(AIR_SUN)
 
 
@@ -557,7 +422,7 @@ def breach(n):
     return update, dict(samples=24, rays=None, sun=AIR_SUN, spray=True)
 
 
-# ================================================================== 7  THE PLUNGE
+# ================================================================== 4  THE PLUNGE
 def plunge(n):
     pal = dict(down=(.0015, .009, .022), mid=(.014, .075, .125), up=(.12, .27, .32), glow=(.70, .52, .32))
     fog, tint, sea, gobo = open_water(pal, .040, sun_e=6, amp=.33, seed=2)
@@ -601,4 +466,4 @@ def plunge(n):
     return update, dict(samples=20, rays=dict(gain=.60, k=.040, color=(1.0, .82, .62)))
 
 
-BUILD = dict(eye=eye, pod=pod, kelp=kelp, ice=ice, rise=rise, breach=breach, plunge=plunge)
+BUILD = dict(eye=eye, swim=swim, breach=breach, plunge=plunge)

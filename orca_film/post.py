@@ -22,11 +22,6 @@ def god_rays(img, z, meta, frame):
     """March every view ray through the water and add sun light scattered
     towards the eye. The light field is the same caustic loop used in 3D."""
     global _c
-    ice = meta["rays"].get("field") == "ice"
-    if _c is None and ice:
-        import ocean
-        op = np.asarray(ocean.ice_field()[0], np.float32)
-        _c = (gaussian_filter(op, 3, mode="wrap") / op.mean())[None]
     if _c is None:
         import ocean
         c = ocean.caustics()
@@ -68,7 +63,7 @@ def god_rays(img, z, meta, frame):
         hx = P[..., 0] + sun[0] / sun[2] * depth
         hy = P[..., 1] + sun[1] / sun[2] * depth
         L = 0
-        for scale, wt in (((46.0, 1.0),) if ice else ((15.0, .6), (31.0, .4))):
+        for scale, wt in ((15.0, .6), (31.0, .4)):
             ix, iy = (hx / scale * n).astype(int) % n, (hy / scale * n).astype(int) % n
             L = L + wt * (c0[ix, iy] * (1 - ft_) + c1[ix, iy] * ft_)
         # shafts keep only what rises above the mean, then fade with depth
@@ -95,11 +90,8 @@ def filmic(x):
 
 
 #                exposure, saturation, lift tint,          gain tint
-GRADE = dict(eye=(1.10, .98, (0, .004, .008), (1.0, 1.0, 1.0)),
-             pod=(1.02, .96, (0, .004, .010), (1.0, 1.0, 1.0)),
-             kelp=(1.05, 1.0, (.002, .005, .004), (1.03, 1.0, .95)),
-             ice=(1.10, 1.0, (0, .003, .006), (1.0, 1.0, 1.0)),
-             rise=(1.0, .98, (0, .004, .010), (1.0, 1.0, 1.0)),
+GRADE = dict(eye=(1.08, .98, (0, .003, .010), (.99, .97, 1.05)),
+             swim=(1.03, .98, (0, .004, .009), (1.0, 1.0, 1.0)),
              breach=(.86, 1.04, (.000, .001, .004), (1.02, 1.0, .98)),
              plunge=(1.02, 1.0, (0, .004, .010), (1.02, 1.0, .98)))
 
@@ -126,13 +118,8 @@ def aeration(img, f, X, Y):
 
 def lid_opening(shot, f, n):
     """1 = eye fully open, 0 = shut. These blinks are the film's transitions."""
-    if shot == "pod":
-        o = smooth(3, 22, f) * (1 - .55 * np.exp(-((f - 27) / 2.2) ** 2))
-        return o * (1 - smooth(n - 6, n - 1, f))
-    if shot == "kelp":
-        return smooth(-1, 6, f) * (1 - smooth(n - 7, n - 1, f))
-    if shot == "ice":
-        return smooth(-1, 7, f)
+    if shot == "swim":
+        return smooth(3, 22, f) * (1 - .55 * np.exp(-((f - 27) / 2.2) ** 2))
     if shot == "plunge":
         return (1 - .5 * np.exp(-((f - 24) / 2.5) ** 2)) * (1 - smooth(30, 46, f))
     return 1.0
@@ -141,6 +128,8 @@ def lid_opening(shot, f, n):
 def finish(img, z, meta, shot, f, seed=0):
     n = shot_len(shot)
     h, w, _ = img.shape
+    if shot == "swim":                                              # the evening sun warms the light as he nears it
+        meta["rays"]["color"] = lerp(np.array([.62, .95, 1.0]), np.array([1.0, .84, .60]), float(smooth(230, 385, f)))
     if meta.get("rays"):
         img = god_rays(img, z, meta, f)
     if shot == "breach":
@@ -163,9 +152,11 @@ def finish(img, z, meta, shot, f, seed=0):
         img = aeration(img, f, X, Y)
     img = bloom(img, amt=.13 if shot == "breach" else .22)
     e, sat, lift, gain = GRADE[shot]
+    if shot == "swim":                                              # the pupil closes down as the surface comes near
+        e = e * (1 - .34 * float(smooth(262, 340, f)))
     # energy flashes at the two surface crossings
     fl = 0.0
-    if shot == "rise":
+    if shot == "swim":
         fl = 5.0 * float(smooth(n - 7, n, f)) ** 2
     if shot == "breach":
         fl = 2.2 * np.exp(-f / 2.2) + 3.5 * float(smooth(n - 5, n, f)) ** 2
@@ -184,7 +175,7 @@ def finish(img, z, meta, shot, f, seed=0):
     img = l[..., None] + (img - l[..., None]) * sat
     img = np.clip(img + np.array(lift), 0, 1) ** (1 / 2.2)
     # gentle S-curve
-    k = dict(eye=.25, ice=.3, breach=.45).get(shot, .55)
+    k = dict(eye=.25, breach=.45).get(shot, .55)
     img = img * (1 - k) + k * (img * img * (3 - 2 * img))
     # chromatic softness at the rim of vision
     if shot not in ("eye",):
