@@ -209,7 +209,7 @@ def kelp(n):
         out[:, 1] += 0
         return out
     # a sister cuts across the lane, chasing
-    s = Orca("sister", skin, 6.0, False, 0, .95, .075)
+    s = Orca("sister", skin, 6.0, False, 0, .95, .056)
 
     def sp(t):
         return np.array([4.6 - 2.1 * t + .10 * t * t, 6.6 + 5.5 * t, -9.2 + 1.0 * np.sin(t * .9) + .1 * t])
@@ -289,13 +289,13 @@ def rise(n):
         pit = lerp(.72, .98, smooth(0, 1, k))
         return look_matrix(path(t), rel_dir(.34 - .20 * k, pit), .55 * (1 - k) ** 1.5 + .04 * np.sin(t * 9))
     c = camera(cam, n, 18)
-    a = Orca("racer", skin, 7.4, True, 0, 1.15, .085)
+    a = Orca("racer", skin, 7.4, True, 0, 1.15, .062)
 
     def ap(t):
         k = t / (n / FPS)
         return np.array([2.9 + 1.3 * k, 5.4 + 6.2 * k, -11.0 + 11.0 * k ** 1.1])
     bake(a.o, lambda f: body_matrix(ap(max(f / FPS, .05)), ap(max(f / FPS, .05) + .05) - ap(max(f / FPS, .05) - .05), .6 - .5 * f / n), n)
-    b2 = Orca("racer2", skin, 6.0, False, 2, 1.1, .08)
+    b2 = Orca("racer2", skin, 6.0, False, 2, 1.1, .060)
 
     def bp(t):
         k = t / (n / FPS)
