@@ -224,6 +224,13 @@ def orca_material(fog=None, tint=None, extra=None, spec=.05, wet=False):
     sh = N.n("ShaderNodeBsdfPrincipled", {
         "Base Color": col, "Roughness": N.m("ADD", .16 if wet else .42, N.m("MULTIPLY", mott, .20)),
         "Specular IOR Level": spec, "Normal": b})
+    if wet:                                                     # film of sea water still running off
+        st = N.n("ShaderNodeMapping", {"Vector": pos, "Scale": (.8, 5, 5)})
+        run = N.m("ADD", N.noise(st, 2.2, 4, .55), N.m("MULTIPLY", N.noise(pos, 9, 4), .35))
+        sh.node.inputs["Coat Weight"].default_value = 1.0
+        sh.node.inputs["Coat Roughness"].default_value = .05
+        sh.node.inputs["Coat IOR"].default_value = 1.33
+        N.set(sh.node.inputs["Coat Normal"], N.bump(run, .55, .035))
     if extra:
         sh = N.n("ShaderNodeAddShader", {0: sh, 1: extra(N)})
     output(N, fog(N, sh) if fog else sh)

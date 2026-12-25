@@ -100,7 +100,7 @@ GRADE = dict(eye=(1.10, .98, (0, .004, .008), (1.0, 1.0, 1.0)),
              kelp=(1.05, 1.0, (.002, .005, .004), (1.03, 1.0, .95)),
              ice=(1.10, 1.0, (0, .003, .006), (1.0, 1.0, 1.0)),
              rise=(1.0, .98, (0, .004, .010), (1.0, 1.0, 1.0)),
-             breach=(.92, 1.06, (.004, .003, .008), (1.02, 1.0, .98)),
+             breach=(.86, 1.04, (.000, .001, .004), (1.02, 1.0, .98)),
              plunge=(1.02, 1.0, (0, .004, .010), (1.02, 1.0, .98)))
 
 
@@ -143,6 +143,9 @@ def finish(img, z, meta, shot, f, seed=0):
     h, w, _ = img.shape
     if meta.get("rays"):
         img = god_rays(img, z, meta, f)
+    if shot == "breach":
+        import spray
+        img = spray.draw(img, z, meta, f / FPS)
     y, x = np.mgrid[0:h, 0:w]
     X, Y = (x - w / 2) / (w / 2), (y - h / 2) / (h / 2)
     # water sheeting off the eye right after we break the surface
@@ -158,7 +161,7 @@ def finish(img, z, meta, shot, f, seed=0):
         img = np.stack([map_coordinates(img[..., c], [y + gy * s * .6, x + gx * s], order=1, mode="nearest") for c in range(3)], -1)
     if shot == "plunge" and f < 40:
         img = aeration(img, f, X, Y)
-    img = bloom(img)
+    img = bloom(img, amt=.13 if shot == "breach" else .22)
     e, sat, lift, gain = GRADE[shot]
     # energy flashes at the two surface crossings
     fl = 0.0
@@ -176,10 +179,12 @@ def finish(img, z, meta, shot, f, seed=0):
     img = img * (1 - .42 * smooth(.45, 1.55, np.sqrt(X ** 2 + (Y * .85) ** 2)))[..., None]
     img = filmic(img * .82)
     l = img @ [.2126, .7152, .0722]
+    if shot == "breach":                                         # wet black stays black, not maroon
+        sat = sat * (.35 + .65 * smooth(.02, .30, l))[..., None]
     img = l[..., None] + (img - l[..., None]) * sat
     img = np.clip(img + np.array(lift), 0, 1) ** (1 / 2.2)
     # gentle S-curve
-    k = dict(eye=.25, ice=.3, breach=.25).get(shot, .55)
+    k = dict(eye=.25, ice=.3, breach=.45).get(shot, .55)
     img = img * (1 - k) + k * (img * img * (3 - 2 * img))
     # chromatic softness at the rim of vision
     if shot not in ("eye",):

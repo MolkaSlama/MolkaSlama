@@ -6,6 +6,8 @@ from ocean import (SUN, Gobo, Waves, Snow, Blobs, water_groups, under_world,
                    surface_from_below, sun_light, bubble_material, world)
 from orca import Orca, orca_material
 import creatures as cr
+import spray
+from scipy.interpolate import PchipInterpolator
 
 BLUE = dict(down=(.0020, .013, .026), mid=(.012, .075, .115), up=(.050, .20, .26), glow=(.26, .38, .37))
 NORTH = dict(down=(.0025, .016, .024), mid=(.014, .080, .098), up=(.060, .21, .23), glow=(.26, .36, .33))
@@ -341,7 +343,7 @@ def sky_color(N, d):
     dt = N.m("MAXIMUM", N.v("DOT_PRODUCT", d, tuple(AIR_SUN)), 0)
     c = N.mix(N.step(-.02, .16, z), (1.15, .46, .16), (.62, .40, .36))
     c = N.mix(N.step(.08, .60, z), c, (.075, .16, .36))
-    c = N.mix(N.m("MULTIPLY", N.step(.25, -.7, y), .6), c, (.16, .17, .30))
+    c = N.mix(N.m("MULTIPLY", N.step(.45, -.4, y), .85), c, (.115, .15, .24))
     zz = N.m("ADD", N.m("MAXIMUM", z, 0.0), .13)
     p = N.n("ShaderNodeCombineXYZ", {0: N.m("DIVIDE", x, zz), 1: N.m("DIVIDE", y, zz), 2: 0.0})
     p2 = N.v("MULTIPLY", p, (.55, 1.25, 1))
@@ -363,6 +365,7 @@ def breach(n):
         return N.v("ADD", c, N.v("SCALE", (1.0, .74, .42), scale=N.m("MULTIPLY", disc, cam_or_gl)))
     world(wd)
     sun_light(5.0, (1.0, .60, .30), .012, AIR_SUN)
+    sun_light(.55, (.74, .82, 1.0), 1.6, np.array([-.45, -.75, .48]))        # broad cool skylight from behind us
 
     def haze(N, sh, k=.00020):
         ln = N.n("ShaderNodeLightPath", out="Ray Length")
@@ -396,105 +399,102 @@ def breach(n):
     A, B = cr.fbm(1024, 3.3, 14), cr.fbm(1024, 3.0, 15)
     gx, gy = np.meshgrid(g1 * 9000, 2600 + g2 * 5200, indexing="ij")
     big = cr.map_coordinates(A, [(gx * .10) % 1024, (gy * .10) % 1024], order=3, mode="wrap")
-    rid = 1 - np.abs(cr.map_coordinates(B, [(gx * .17 + 77) % 1024, (gy * .17) % 1024], order=3, mode="wrap"))
+    rid = 1 - np.abs(cr.map_coordinates(cr.gaussian_filter(B, 2.2, mode="wrap"), [(gx * .085 + 77) % 1024, (gy * .085) % 1024], order=3, mode="wrap"))
     gap = 1 - .93 * np.exp(-((gx - 420) / 1150) ** 2)
-    hz = (330 + 270 * big + 260 * rid) * smooth(0, .30, g2)[None] * (1 - .55 * g2[None]) * gap - 25
-    hz += 90 * np.abs(big * rid) * smooth(.05, .3, g2)[None] * gap
+    hz = (250 + 200 * big + 230 * rid) * smooth(0, .30, g2)[None] * (1 - .55 * g2[None]) * gap - 25
+    hz += 60 * np.abs(big * rid) * smooth(.05, .3, g2)[None] * gap
     m, N = material("mountain")
     p = N.n("ShaderNodeNewGeometry", out="Position")
     nz = N.xyz(N.n("ShaderNodeNewGeometry", out="Normal"))[2]
     nn_ = N.noise(p, .006, 9, .65)
     sn = N.m("MULTIPLY", N.step(.42, .62, N.m("ADD", nz, N.m("MULTIPLY", N.m("SUBTRACT", nn_, .5), .5))), N.step(120, 300, N.m("ADD", N.xyz(p)[2], N.m("MULTIPLY", N.m("SUBTRACT", nn_, .5), 260))))
-    col = N.mix(sn, N.mix(nn_, (.018, .022, .026), (.075, .070, .070)), (.82, .84, .90))
-    output(N, haze(N, N.n("ShaderNodeBsdfPrincipled", {"Base Color": col, "Roughness": .9, "Normal": N.bump(nn_, .9, 45)}), .00016))
+    col = N.mix(sn, N.mix(nn_, (.018, .022, .026), (.075, .070, .070)), (.50, .52, .58))
+    output(N, haze(N, N.n("ShaderNodeBsdfPrincipled", {"Base Color": col, "Roughness": .9, "Normal": N.bump(nn_, .9, 45)}), .00030))
     mo = mesh_obj("mountains", np.stack([gx, gy, hz], -1).reshape(-1, 3), grid_faces(760, 240), m)
-    # ---- animals
+    # ---- the leap: one orca, truly ballistic, seen from the waterline
     skin = orca_material(None, None, spec=.5, wet=True)
     T = n / FPS
-
-    def height(t):
-        k = t / T
-        return .15 + 4.9 * 4 * k * (1 - k)
+    TA, TC, X0, Y0, Z0, VX = 1.80, 2.72, 0.0, 12.2, 2.55, -1.5       # apex time, touch-down, apex position, drift
+    G = spray.G
 
     def cam(f):
-        t = f / FPS; k = np.clip(t / T, 0, 1)
-        pit = lerp(.52, -.02, smooth(0, .50, k)) - .62 * smooth(.62, 1.02, k)
-        yaw = lerp(.02, .17, smooth(0, .55, k))
-        roll = -.20 * np.sin(k * np.pi * .95) + .015 * np.sin(t * 6) * (1 - k)
-        return look_matrix((0, 1.9 * t, height(t)), rel_dir(yaw, pit), roll)
-    c = camera(cam, n, 21)
-    bull = Orca("bull", skin, 7.6, True, 0, .35, .02)
-    T0, TB = .55, 3.05                                  # leap start and duration (slow motion)
-    org = np.array([3.4, 14.5, 0])
+        t = f / FPS
+        h = lerp(.10, .95, smooth(-.05, .55, t)) + .07 * np.sin(t * 1.9 + .5) - .55 * smooth(3.45, 4.0, t)
+        pit = lerp(.34, .125, smooth(0, .75, t)) + .035 * np.exp(-((t - TA) / .7) ** 2) - .05 * smooth(2.4, 3.1, t)
+        pit += .012 * np.exp(-max(t - TC, 0) * 3) * np.sin(max(t - TC, 0) * 26)              # the thump of the landing
+        yaw = lerp(.115, .035, smooth(.4, 2.9, t)) + .006 * np.sin(t * 2.3)
+        return look_matrix((.05 * np.sin(t * 1.3), .35 * t, h), rel_dir(yaw, pit), .030 * np.sin(t * 1.5 + .4))
+    c = camera(cam, n, 26)
+    bull = Orca("bull", skin, 7.2, True, 0, .35, .02)
+    zc = Z0 - .5 * G * (TC - TA) ** 2
 
     def leap(t):
-        k = (t - T0) / TB
-        z = -4.4 + 9.6 * 4 * np.clip(k, -.3, 1.3) * (1 - np.clip(k, -.3, 1.3)) * .93
-        return org + np.array([-4.6 * k, 1.0 * k, z])
+        t = np.asarray(t, float); u = np.maximum(t - TC, 0)
+        z = np.where(t < TC, Z0 - .5 * G * (t - TA) ** 2, zc - G * (TC - TA) * (1 - np.exp(-3.6 * u)) / 3.6 - 1.0 * u ** 1.3)
+        return np.stack([X0 + VX * (np.minimum(t, TC) - TA + (1 - np.exp(-3 * u)) / 3), Y0 + 0 * t, z], -1)
+    key = [-.5, .30, 1.0, TA, 2.35, TC, 3.4, 4.6]
+    nose = PchipInterpolator(key, [1.22, 1.12, .92, .58, .12, -.18, -.30, -.3])
+    roll_ = PchipInterpolator(key, [-.45, -.40, -.28, .02, .48, .86, 1.05, 1.1])
+    arch = PchipInterpolator(key, [-.10, -.10, .10, .52, .50, .22, .05, 0])
 
-    def bf(f):
-        t = f / FPS; k = np.clip((t - T0) / TB, 0, 1)
-        an = lerp(1.22, -.62, k ** 1.15)                  # nose up -> crashing down
-        d = np.array([-np.cos(an), .22 * np.cos(an), np.sin(an)])
-        return body_matrix(leap(t), d, lerp(-.2, 1.9, smooth(.1, .95, k)))
-    bake(bull.o, bf, n)
-    sis = Orca("sis", skin, 5.8, False, 1, .5, .05)
-
-    def sf(f):
-        t = f / FPS
-        return body_matrix((-9.5 + 2.6 * t, 24 + .5 * t, -.75 + .75 * np.sin(t * 1.15)), (1, .2, .32 * np.cos(t * 1.15)), 0)
-    bake(sis.o, sf, n)
-    # ---- spray: ballistic droplets shed by the leaping bodies
+    def bmat(t):
+        an = float(nose(t))
+        return body_matrix(leap(t), (-np.cos(an), -.16 * np.cos(an), np.sin(an)), float(roll_(t)))
+    bake(bull.o, lambda f: bmat(f / FPS), n)
+    # ---- the water it throws (simulated here, drawn in post)
     r = np.random.default_rng(8)
-    m, N = material("spray")
-    fr = N.n("ShaderNodeLayerWeight", {"Blend": .5}, out="Facing")
-    pr = N.n("ShaderNodeBsdfPrincipled", {"Base Color": (.72, .76, .80, 1), "Roughness": .18, "Specular IOR Level": .8})
-    tr = N.n("ShaderNodeBsdfTranslucent", {"Color": (1, .95, .9, 1)})
-    sh = N.n("ShaderNodeMixShader", {0: .62, 1: pr, 2: tr})
-    output(N, N.n("ShaderNodeMixShader", {0: N.m("ADD", .30, N.m("MULTIPLY", fr, .55)), 1: N.n("ShaderNodeBsdfTransparent"), 2: sh}))
-    G = 3.6                                               # gravity in slow motion
-    M = 82000
-    sp = Blobs("spray", M, m, 1)
 
-    def clump(ph, tm, seed):
-        """Water leaves in sheets and fingers, never as an even curtain."""
-        q_ = np.random.default_rng(seed)
-        c_ = sum(q_.uniform(.2, .5) * np.sin(k_ * ph + q_.uniform(0, 6.28) + tm * q_.uniform(-9, 9)) for k_ in (2, 3, 5, 8, 13, 21))
-        return np.clip(1 + .75 * c_, .15, 2.1)
-    t0 = np.empty(M); P0 = np.empty((M, 3)); V0 = np.empty((M, 3))
-    a = slice(0, 30000)                                    # crown thrown up at take-off
-    na = 30000
-    ph = r.uniform(0, 6.28, na); q = r.uniform(.3, 1, na)
-    t0[a] = T0 + r.uniform(-.15, .75, na)
-    P0[a] = org + np.stack([1.3 * np.cos(ph) * q - .3, 1.0 * np.sin(ph) * q, 0 * q], 1)
-    cl = clump(ph, t0[a], 1)
-    V0[a] = np.stack([1.7 * np.cos(ph) * q * cl - .4, 1.4 * np.sin(ph) * q * cl, r.gamma(2.2, 1.35, na) * cl], 1)
-    b = slice(30000, 44000); nb = 14000                     # water streaming off the body in flight
-    t0[b] = T0 + r.uniform(.15, TB * .8, nb)
-    lp = np.array([leap(x) for x in t0[b]])
-    lv = np.array([(leap(x + .02) - leap(x - .02)) / .04 for x in t0[b]])
-    P0[b] = lp + r.normal(0, 1, (nb, 3)) * [1.3, .8, 1.2]
-    V0[b] = lv * r.uniform(.25, .8, (nb, 1)) + r.normal(0, .35, (nb, 3))
-    cc = slice(44000, 80000); nc = 36000                    # the crash
-    TC = T0 + TB * .84
-    ph = r.uniform(0, 6.28, nc)
-    t0[cc] = TC + r.uniform(0, .5, nc)
-    P0[cc] = org + [-5.0, .8, 0] + np.stack([2.4 * np.cos(ph), 1.2 * np.sin(ph), 0 * ph], 1) * r.uniform(.5, 1.1, (nc, 1))
-    cl = clump(ph, t0[cc], 2)
-    sp_ = r.uniform(.25, 1.25, nc)
-    V0[cc] = np.stack([2.9 * np.cos(ph) * sp_, 2.1 * np.sin(ph) * sp_, r.gamma(2.0, 1.75, nc)], 1) * cl[:, None]
-    dd = slice(80000, M); nd = M - 80000                   # our own exit: drops around the lens
-    ph = r.uniform(0, 6.28, nd)
-    t0[dd] = r.uniform(-.25, .45, nd)
-    P0[dd] = np.stack([.9 * np.cos(ph), .9 * np.sin(ph) + 1.0, .2 + 0 * ph], 1)
-    V0[dd] = np.stack([1.0 * np.cos(ph), 1.9 + 1.0 * np.sin(ph) + .5, r.uniform(2.2, 6.0, nd)], 1)
-    size = .0028 + .024 * r.power(.14, M)
-    size[dd] = .0011 + .0042 * r.power(.3, nd)
+    def skin_at(i, t):
+        """World position of skin vertices i at times t."""
+        P = np.empty((len(i), 3)); tq = np.round(t * 40) / 40
+        for q in np.unique(tq):
+            m_ = tq == q; M_ = np.array(bmat(q))
+            P[m_] = bull.bend(bull.rest[i[m_]], bull.bu[i[m_]], bull.spine(q, pitch=float(arch(q)), amp=.018)) @ M_[:3, :3].T + M_[:3, 3]
+        return P
+    gr = []
+    # a) collar of water dragged up where the body pierces the surface
+    J = 620
+    t = .22 + 1.05 * r.beta(1.0, 1.7, J); ph = r.uniform(0, 6.28, J)
+    ax = leap(t); an = nose(t); off = -ax[:, 2] / np.sin(an)                          # walk down the axis to the surface
+    o_ = np.stack([ax[:, 0] - np.cos(an) * off + .95 * np.cos(ph) * r.uniform(.5, 1.7, J), ax[:, 1] + .62 * np.sin(ph) * r.uniform(.6, 1.6, J), 0 * t], 1)
+    up = r.gamma(3.0, .95, J) * (1.15 - .55 * smooth(.4, 1.25, t))
+    v_ = np.stack([-.7 + 1.5 * np.cos(ph) * r.uniform(.3, 1.2, J), 1.2 * np.sin(ph) * r.uniform(.3, 1.2, J), up], 1)
+    gr.append(spray.jets(r, J, 420, o_, v_, t, .11, .60, .42))
+    # b) sheets and strings running off the skin in flight
+    J = 7500
+    i = r.integers(0, len(bull.rest), J); t = r.uniform(.35, 2.75, J)
+    keep = r.uniform(size=J) < np.exp(-.75 * np.maximum(t - .8, 0)) * np.where(bull.bu[i] > .80, 1, .55)
+    i, t = i[keep], t[keep]
+    p_ = skin_at(i, t); vv = (skin_at(i, t + .025) - skin_at(i, t - .025)) / .05
+    q = p_[:, 2] > .1
+    p_, vv, t = p_[q], vv[q], t[q]; J = len(t)
+    g_ = spray.jets(r, J, 34, p_, vv * r.uniform(.55, .95, (J, 1)) + r.normal(0, .16, (J, 3)), t, .035, .22, .22)
+    g_[3][:] *= .62; g_[5][:] *= .55
+    gr.append(g_)
+    # c) the crash: a wall of water along the whole flank
+    J = 2000
+    s_ = r.uniform(-3.4, 2.6, J); side = np.where(r.uniform(size=J) < .60, -1, 1)
+    t = TC - .03 - .07 * s_ + r.exponential(.085, J)            # the head hits first
+    L0 = leap(TC)
+    o_ = np.stack([L0[0] - s_, L0[1] + side * r.uniform(.45, .95, J), 0 * s_], 1)
+    pw = np.exp(-(s_ / 2.9) ** 2) * (.55 + .45 * np.sin(s_ * 3.1 + side) * np.sin(s_ * 7.3 + 2 * side)) + .30
+    v_ = np.stack([-.7 - .75 * s_ + r.normal(0, .5, J), side * r.gamma(3, .85, J) * pw, r.gamma(3.4, 1.85, J) * pw], 1)
+    gr.append(spray.jets(r, J, 430, o_, v_, t, .10, .70, .55))
+    # d) the part of it that comes for us
+    J = 210
+    o_ = np.stack([L0[0] + r.uniform(-2.5, 3, J), L0[1] - r.uniform(.8, 1.6, J), 0 * r.uniform(size=J)], 1)
+    v_ = np.stack([-o_[:, 0] * .7 + r.normal(0, 1.3, J), -r.uniform(8, 15, J), r.uniform(1.4, 4.2, J)], 1)
+    gr.append(spray.jets(r, J, 330, o_, v_, TC + r.uniform(0, .25, J), .07, .55, .40))
+    # e) our own head coming up through the surface
+    J = 90; ph = r.uniform(0, 6.28, J)
+    o_ = np.stack([.9 * np.cos(ph), 1.3 + .8 * np.sin(ph), 0 * ph], 1)
+    gr.append(spray.jets(r, J, 60, o_, np.stack([1.1 * np.cos(ph), .8 + 1.0 * np.sin(ph), r.uniform(1.2, 3.6, J)], 1), r.uniform(-.35, .12, J), .10, .5, .12))
+    spray.save(gr)
     # ---- gulls
     m, N = material("gull")
     output(N, haze(N, N.n("ShaderNodeBsdfPrincipled", {"Base Color": (.55, .55, .58, 1), "Roughness": .8})))
-    NG = 13
-    gp = np.stack([r.uniform(-26, 24, NG), r.uniform(38, 75, NG), r.uniform(9, 24, NG)], 1)
+    NG = 7
+    gp = np.stack([r.uniform(-30, 26, NG), r.uniform(55, 95, NG), r.uniform(9, 24, NG)], 1)
     gph, gv = r.uniform(0, 6.28, NG), r.uniform(.8, 1.2, NG)
     xs = np.array([-1, -.72, -.42, -.10, .10, .42, .72, 1.0])
     ch = np.array([.02, .13, .19, .17, .17, .19, .13, .02])
@@ -518,39 +518,31 @@ def breach(n):
     def update(f):
         t = f / FPS
         X, Y = c.matrix_world.translation[:2]
+        ox = float(leap(.6)[0]) + 1.2                          # where it came out
+        lx, ly = leap(TC)[:2]
+        t1, t2 = max(t - .30, 0), max(t - TC, 0)
+
+        def ell(x, y):                                         # distance from the landed body's axis
+            return np.hypot(np.maximum(np.abs(x - lx) - 2.4, 0), y - ly)
 
         def ex(x, y):
-            d = np.hypot(x - org[0], y - org[1]); d2 = np.hypot(x - org[0] + 5.0, y - org[1] - .8)
-            up = .9 * np.exp(-((t - T0 - .1) / .30) ** 2) * np.exp(-(d / 1.7) ** 2)
-            tt = max(t - T0, 0)
-            up = up + .22 * np.exp(-((d - 2.3 * tt - .8) / .8) ** 2) * np.exp(-tt * .6) * (tt > 0)
-            t2 = max(t - TC, 0)
-            up = up + .55 * np.exp(-((d2 - 3.0 * t2 - 1.0) / .8) ** 2) * np.exp(-t2) * (t2 > 0) - .5 * np.exp(-(d2 / 1.6) ** 2) * smooth(0, .3, t2) * np.exp(-t2)
+            d, e = np.hypot(x - ox, y - Y0), ell(x, y)
+            up = .55 * np.exp(-((t - .30) / .26) ** 2) * np.exp(-(d / 1.5) ** 2)
+            up = up + .20 * np.exp(-((d - 1.9 * t1 - .7) / .7) ** 2) * np.exp(-t1 * .8) * (t1 > 0)
+            up = up + (t2 > 0) * ((.13 + .13 * np.sin(x * 2.3 + 1) * np.sin(x * .9 + y * 1.7)) * np.exp(-((e - 3.2 * t2 - .8) / .75) ** 2) * np.exp(-.9 * t2) * smooth(0, .15, t2) - .45 * np.exp(-(e / 1.1) ** 2) * smooth(0, .2, t2) * np.exp(-1.6 * t2))
             return up
-        z = sea.pose(t * .55, X, Y, ex)
+        z = sea.pose(t * .7, X, Y, ex)
         x, y = sea.xy
-        d = np.hypot(x - org[0], y - org[1]); d2 = np.hypot(x - org[0] + 5.0, y - org[1] - .8)
-        d3 = np.hypot(x, y - .5)
-        fo = .85 * smooth(T0 - .2, T0 + .3, t) * np.exp(-(d / (1.8 + 1.0 * max(t - T0, 0))) ** 2)
-        fo += 1.0 * smooth(TC - .05, TC + .3, t) * np.exp(-(d2 / (2.2 + 1.8 * max(t - TC, 0))) ** 2)
-        fo += .8 * np.exp(-(d3 / (2.2 + .8 * t)) ** 2)
-        fo += .10 * smooth(.35, .75, z)
+        d, e = np.hypot(x - ox, y - Y0), ell(x, y)
+        fo = .80 * smooth(.15, .7, t) * np.exp(-(d / (1.5 + .9 * t1)) ** 2) * np.exp(-.12 * t1)
+        fo += 1.25 * smooth(-.02, .12, t - TC) * np.exp(-(e / (1.5 + 3.4 * t2)) ** 2)
+        fo += .6 * np.exp(-(np.hypot(x, y - .5) / (1.3 + .8 * t)) ** 2) * np.exp(-t)
+        fo += .10 * smooth(.45, .85, z)
         set_attr(sea.o, "foam", fo)
-        set_value("time", t * .45)
-        k = np.clip((t - T0) / TB, 0, 1)
-        bull.pose(t, pitch=lerp(.55, -.55, k), amp=.018)
-        sis.pose(t)
-        age = t - t0
-        A_ = np.clip(age, 0, None)[:, None]
-        drag = (1 - np.exp(-.55 * A_)) / .55
-        P = P0 + V0 * drag; P[:, 2] -= .5 * G * age.clip(0) ** 2 * .82
-        vel = V0 * np.exp(-.55 * A_); vel[:, 2] -= G * age.clip(0) * .82
-        s = size * (age > 0) * (P[:, 2] > -.1) * smooth(0, .12, age)
-        cp = np.array(c.matrix_world.translation)
-        s *= smooth(.25, .7, np.linalg.norm(P - cp, axis=1))
-        sp.pose(P, s, vel * .016)
+        set_value("time", t * .6)
+        bull.pose(t, pitch=float(arch(t)), amp=.018)
         gpose(t)
-    return update, dict(samples=24, rays=None)
+    return update, dict(samples=24, rays=None, sun=AIR_SUN, spray=True)
 
 
 # ================================================================== 7  THE PLUNGE
