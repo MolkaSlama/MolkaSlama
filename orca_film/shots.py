@@ -96,10 +96,45 @@ def open_water(pal, k, sun_e=11, skyl=1.0, amp=.26, seed=1, fill=1.0, tile=2.2, 
     return fog, tint, sea, Gobo(tile=tile, contrast=soft)
 
 
+# ------------------------------------------------------------------ helper: the kelp forest
+def forest(fog, tint, path, tracks, times, span, shore, count, spread=9.5, seed=3, view=0):
+    """Sea floor rising from the deep at y = shore, with giant kelp standing everywhere
+    in `span` except where the swimmer (path) or his family (tracks: length, path) pass; `view` keeps
+    a wedge of open water in front of him."""
+    r = np.random.default_rng(seed)
+    fx, fy = np.meshgrid(np.linspace(-60, 60, 300), np.linspace(-10, 95, 300), indexing="ij")
+    A = cr.fbm(512, 2.7, 5)
+
+    def floor(x, y):
+        x, y = np.asarray(x, float), np.asarray(y, float)
+        rough = cr.map_coordinates(A, [x * 4 % 512, y * 4 % 512], order=1, mode="wrap")
+        return -36 + 20.2 * smooth(shore, shore + 20, y) + .75 * rough + .010 * x ** 2
+    mesh_obj("floor", np.stack([fx, fy, floor(fx, fy)], -1).reshape(-1, 3), grid_faces(300, 300), cr.rock_material(fog, tint))
+    way = [(*path(t), t, 1.35) for t in times]
+    for L, pa in tracks:
+        for t in times:
+            d = np.array(pa(t + .05)) - np.array(pa(t - .05)); d /= np.linalg.norm(d)
+            way += [(*(np.array(pa(t)) + d * L * k), t, .75 + .10 * L) for k in (-.42, 0, .36)]
+    way = np.array(way)
+    roots, phase = [], []
+    for _ in range(9000):
+        x, y = r.normal(0, spread), r.uniform(*span)
+        if len(roots) == count:
+            break
+        if abs(x) < view * y and y < 17 or any((x - a) ** 2 + (y - b) ** 2 < 2.9 for a, b, _ in roots):
+            continue
+        R = np.array([x, y, floor([x], [y])[0] - .1]); ph = r.uniform(0, 6.28, 2); h = -1 - R[2]
+        p = cr.kelp_line(R, h, ph, np.zeros(2), np.clip((way[:, 2] - R[2]) / h, 0, 1), way[:, 3])
+        if (np.hypot(p[:, 0] - way[:, 0], p[:, 1] - way[:, 1]) < way[:, 4]).any():
+            continue
+        roots.append(R); phase.append(ph)
+    return cr.Kelp(roots, phase, cr.kelp_material(fog, tint), 2)
+
+
 # ================================================================== 2  THE SWIM
 def swim(n):
-    """One unbroken take, one place: beside the family, through the herring,
-    down under everybody, then straight up to the light."""
+    """One unbroken take, one place: beside the family, into the kelp forest,
+    down between the stalks, then straight up to the light."""
     fog, tint, sea, gobo = open_water(BLUE, .055, sun_e=13)
     skin = orca_material(fog, tint)
     snow = Snow(fog)
@@ -128,7 +163,7 @@ def swim(n):
         roll = r + .10 * np.sin(np.pi * smooth(1.6, 3.8, t)) + float(lean(t)) + .025 * up * np.sin(t * 9)
         return look_matrix(path(t) + [0, 0, b * (1 - up)], rel_dir(yaw, pit + p * (1 + .5 * up)), roll)
     c = camera(cam, n, 20)
-    pal = []
+    pal, tracks = [], []
 
     def add(name, L, male, phase, path, rate=.5, amp=.055, roll=lambda t: 0.0, lod=0):
         a = Orca(name, skin, L, male, phase, rate, amp, lod, fog=fog)
@@ -139,45 +174,23 @@ def swim(n):
             return body_matrix(p, d, roll(t))
         bake(a.o, fn, n)
         pal.append(a)
+        tracks.append((L, path))
 
     def yf(t, v):
         """They overtake him slowly, then hold their distance while he dives below them."""
         return V * t + v * (t if t < 5 else 5 + 1.1 * (1 - np.exp(-(t - 5) / 1.1)))
     add("mother", 6.4, False, 1.7, lambda t: (-6.6 + .10 * t + 2.9 * smooth(8.5, 13, t), yf(t, .30) + 4.3, -5.2 + .25 * np.sin(t * .7 + 1) + .5 * smooth(8, 12, t)), .55)
     # the calf peels away from her and rolls to look at us
-    add("calf", 2.9, False, .5, lambda t: (-4.3 + .9 * smooth(.3, 2.4, t) + .15 * np.sin(t * 1.3) + 2.6 * smooth(8.5, 13, t), yf(t, .55) + 2.0, -6.5 + .55 * smooth(.2, 2.4, t) + .12 * np.sin(t * 1.9) + .5 * smooth(8, 12, t)),
+    add("calf", 2.9, False, .5, lambda t: (-4.3 + .9 * smooth(.3, 2.4, t) - 1.5 * smooth(4, 6.5, t) + .15 * np.sin(t * 1.3) + 2.6 * smooth(8.5, 13, t), yf(t, .55) + 2.0, -6.5 + .55 * smooth(.2, 2.4, t) - .9 * smooth(4, 6, t) + .12 * np.sin(t * 1.9) + .5 * smooth(8, 12, t)),
         .85, .065, lambda t: .75 * np.sin(np.clip((t - .5) / 2.6, 0, 1) * np.pi))
     # the bull surges past on the right, close enough to touch
     add("bull", 7.8, True, 0, lambda t: (4.6 + .06 * t + .6 * smooth(7, 9, t) - 1.0 * smooth(9.5, 13, t), yf(t, 2.15) - 5.2, -5.5 + .22 * np.sin(t * .9) + 1.1 * smooth(8, 12, t)), .48)
-    add("far1", 6.4, False, 3.1, lambda t: (-10.0 + .2 * t, yf(t, 0) + 22.0, -4.8 + .3 * np.sin(t * .6)), .5, lod=1)
-    add("far2", 6.6, False, 4.4, lambda t: (7.5 - .1 * t, yf(t, 0) + 17, -3.9 + .3 * np.sin(t * .8 + 2)), .5, lod=1)
-    add("far3", 6.2, False, 5.4, lambda t: (1.0 + .2 * t, yf(t, 0) + 21, -6.4 + .3 * np.sin(t * .7 + 1)), .5, lod=1)
-    # ---- a school of herring comes out of the haze and splits open around him
+    add("far1", 6.4, False, 3.1, lambda t: (-10.0 + 3.6 * smooth(1, 7, t), yf(t, 0) + 22.0, -4.8 + .3 * np.sin(t * .6)), .5, lod=1)
+    add("far2", 6.6, False, 4.4, lambda t: (7.5 - 2.2 * smooth(1, 7, t), yf(t, 0) + 17, -3.9 + .3 * np.sin(t * .8 + 2)), .5, lod=1)
+    add("far3", 6.2, False, 5.4, lambda t: (1.0 - .06 * t, yf(t, 0) + 21, -6.4 + .3 * np.sin(t * .7 + 1)), .5, lod=1)
+    # ---- the sea floor climbs out of the deep and carries a kelp forest
+    kp = forest(fog, tint, path, tracks, np.arange(4, T + .8, .06), (16, 58), 0, 100)
     r = np.random.default_rng(3)
-    M, TH = 1500, 8.9                                            # TH: the moment he goes through
-    sch = cr.School(M, cr.fish_material(fog, tint), .42, 4)
-    e = r.normal(size=(M, 3)); e /= np.linalg.norm(e, axis=1, keepdims=True)
-    e *= (r.uniform(.12, 1, M) ** .45)[:, None]
-    jit = r.uniform(0, 6.28, (M, 3))
-    sy = PchipInterpolator([-2, TH, TH + .8, 12.6, 14, T + 2], np.array([.9 * (TH + 2), 0, 1.4, 13.2, 17.5, 26]) + Y(TH) + .6)
-
-    def fishpos(t):
-        w = .75 * t * (1.15 - .4 * np.linalg.norm(e[:, :2], axis=1))
-        cs, sn = np.cos(w), np.sin(w)
-        x, y, z = e.T
-        P = np.stack([(x * cs - y * sn) * 3.1, (x * sn + y * cs) * 4.2, z * 2.0], 1)
-        P += .16 * np.sin(jit + t * np.array([2.1, 1.7, 2.6]))
-        P += np.array([.3, float(sy(t)), -6.2 + 1.9 * smooth(TH, 12.5, t)])
-        cp = path(t) + (path(t + .1) - path(t)) * 4          # flee from a point ahead of him
-        d = P - cp
-        d[:, 1] *= .62
-        q = np.linalg.norm(d, axis=1, keepdims=True)
-        push = np.sqrt(q ** 2 + 2.5 ** 2 * np.exp(-(q / 4.5) ** 2)) / (q + 1e-6)
-        d *= push
-        d[:, 1] /= .62
-        out = cp + d
-        out[:, 2] = np.minimum(out[:, 2], -.6)
-        return out
     # ---- bubbles hanging in the column he climbs
     B = 5200
     bub = Blobs("bub", B, bubble_material(fog), 2)
@@ -194,8 +207,7 @@ def swim(n):
         set_value("fogk", .055 - .010 * float(smooth(11, T, t)))
         for a in pal:
             a.pose(t)
-        P = fishpos(t)
-        sch.pose(t, P, (fishpos(t + .04) - P) / .04 + np.array([0, 2.0, 0]))
+        kp.pose(t)
         p = p0.copy()
         p[:, 2] = -14 + (p[:, 2] + 14 + 1.2 * t) % 14
         p[:, :2] += .05 * np.sin(p0[:, :2] * 7 + t * 5)
@@ -428,17 +440,21 @@ def plunge(n):
     fog, tint, sea, gobo = open_water(pal, .040, sun_e=6, amp=.33, seed=2)
     skin = orca_material(fog, tint)
 
+    path = lambda t: np.array([0, 2.4 * t, -1.0 - 4.4 * (1 - np.exp(-t * 1.5))])
+
     def cam(f):
         t = f / FPS
         z = -1.0 - 4.4 * (1 - np.exp(-t * 1.5))
         b, p, r_ = swim_bob(t, .45, .05)
         return look_matrix((0, 2.4 * t, z + b), rel_dir(lerp(-.05, .05, smooth(0, 2, t)), lerp(-.35, .17, smooth(0, 1.5, t)) + p), .30 * np.exp(-t * 1.7) + r_)
     c = camera(cam, n, 20)
-    pods = []
+    pods, tracks = [], []
     for i, (L, male, x, y, z) in enumerate([(7.6, True, 3.7, 9.5, -4.2), (6.2, False, -3.4, 10.5, -4.6), (2.9, False, -1.6, 9.0, -4.9), (6.4, False, .8, 19, -3.0), (6.2, False, -8.5, 18, -5.4)]):
         a = Orca(f"p{i}", skin, L, male, 1.3 * i, .5 if L > 4 else .8, lod=int(y > 15 or L < 4))
         bake(a.o, lambda f, x=x, y=y, z=z, i=i: body_matrix((x * (1 - .03 * f / FPS), y + 2.75 * f / FPS, z + .2 * np.sin(f / FPS + i)), (-.03 * x, 2.7, .25 * np.cos(f / FPS + i)), 0), n)
         pods.append(a)
+        tracks.append((L, lambda t, x=x, y=y, z=z: np.array([x * (1 - .03 * t), y + 2.75 * t, z])))
+    kp = forest(fog, tint, path, tracks, np.arange(0, 2.2, .06), (5, 44), -20, 80, seed=5, view=.62)
     r = np.random.default_rng(9)
     M, K = 15000, 1500                                     # the K largest are finely tessellated
     bm = bubble_material(fog)
@@ -456,6 +472,7 @@ def plunge(n):
         set_value("time", t * .8)
         for a in pods:
             a.pose(t)
+        kp.pose(t)
         p = q0 + v0 * (1 - np.exp(-1.9 * t)) / 1.9
         p[:, 2] += (.5 + 14 * rad) * t * (1 + .3 * t)
         p[:, :2] += .07 * np.sin(q0[:, :2] * 9 + t * 6) * min(t, 1)

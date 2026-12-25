@@ -10,9 +10,9 @@ all computed by the scripts in `orca_film/`.
 | Time | Shot | What happens |
 |---|---|---|
 | 0:00 | The eye | An orca appears out of the haze, comes alongside and looks at us; we drift into its eye |
-| 0:04 | The swim | One unbroken take: beside mother, calf and bull, through a school of herring, down below the whole family, then straight up to the light |
+| 0:04 | The swim | One unbroken take: beside mother, calf and bull into a forest of giant kelp, down between the stalks to the sea floor, then straight up to the light |
 | 0:20 | The breach | Alone in the air, he discovers the world above: sun, gulls, mountains, a sail far out |
-| 0:24 | The plunge | Back into the blue with the family; the eyes close |
+| 0:24 | The plunge | Back into the kelp forest with the family; the eyes close |
 
 ## Build it
 
@@ -32,7 +32,7 @@ resumed. `ORCA_SCALE=0.25` gives a quick preview.
 | `common.py` | Timeline, mesh and shader-node helpers |
 | `orca.py` | Orca anatomy lofted from body-section curves, markings, swimming motion |
 | `ocean.py` | Ray-traced caustics, waves, underwater fog and colour absorption, bubbles |
-| `creatures.py` | Fish schools, fractal terrain |
+| `creatures.py` | Giant kelp forest, sea floor, fractal terrain |
 | `shots.py` | The four scenes with camera and animation |
 | `render.py` | Cycles rendering to EXR |
 | `post.py` | God rays marched through the caustic field, bloom, eyelids, colour grade |

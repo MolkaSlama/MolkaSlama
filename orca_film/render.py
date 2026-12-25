@@ -24,6 +24,7 @@ s.cycles.adaptive_threshold = .02
 s.cycles.use_denoising = True
 s.cycles.denoiser = "OPENIMAGEDENOISE"
 s.cycles.denoising_input_passes = "RGB_ALBEDO_NORMAL"
+s.cycles.use_light_tree = False                    # few lights: plain sampling is 2.5x faster
 s.cycles.max_bounces = 5
 s.cycles.diffuse_bounces = 1
 s.cycles.glossy_bounces = 2

@@ -14,7 +14,7 @@ DUR = 28.0
 N = int(SR * DUR)
 rng = np.random.default_rng(42)
 T0 = {s: shot_start(s) / FPS for s, _ in SHOTS}
-FISH = T0["swim"] + 8.9                          # he goes through the herring
+KELP = T0["swim"] + 5.4                          # he enters the kelp forest
 DIVE, RISE = T0["swim"] + 10.0, T0["breach"] - 44 / FPS
 SWIM = .55                                                 # tail beats per second
 
@@ -234,12 +234,20 @@ def compose():
                         (C, 10.55, .20, .5), (W, 11.7, .26, .55), (B, 12.75, .22, -.3), (M, 15.5, .12, -.5), (C, 17.0, .13, .3), (B, 18.75, .26, .0),
                         (M, 24.95, .32, -.45), (C, 25.75, .20, .0), (B, 26.25, .24, .45)):
         dry.add(x, at, g, p)
-    # --- school of fish parting around us
-    sh = np.stack([sweep_filter(noise(2.0, .1), 900, 4200, 1.0), sweep_filter(noise(2.0, .1), 1100, 3700, 1.0)], 1)
-    k = np.linspace(0, 1, len(sh)); trem = .6 + .4 * np.sin(2 * np.pi * 17 * tt(2.0) + 3 * np.sin(2 * np.pi * 3 * tt(2.0)))
-    dry.add(sh / np.abs(sh).max() * (np.sin(np.pi * k) ** 2 * trem)[:, None], FISH - 1.0, .26)
-    # --- echolocation: slow clicks into the haze, a buzz as the school comes near, the family above him
-    for at, r0, r1, g, p in ((FISH - 3.3, 12, 40, .085, .1), (FISH - 1.9, 25, 110, .080, .0), (DIVE + 1.4, 14, 50, .055, -.55), (DIVE + 2.9, 12, 60, .05, .4)):
+    # --- the kelp forest: blades brushing past, and the crackle of tiny shrimps
+    fo = seg(t, [(0, 0), (T0["swim"] + 1, .05), (KELP, .45), (DIVE, .8), (DIVE + 2.5, 1), (RISE + .6, .3), (br - .1, 0), (pl + .4, 0), (pl + 1.2, .4), (28, .1)])
+    ck = np.zeros(N)
+    for _ in range(900):
+        i = int(rng.uniform(T0["swim"], 27.9) * SR); L = min(90, N - i)
+        ck[i:i + L] += rng.normal(size=L) * np.exp(-np.arange(L) / 14) * rng.uniform(.1, 1) ** 2 * fo[i]
+    dry.add(filt(ck, "highpass", 2200), 0, .10, np.sin(t * 2.3) * .6)
+    for i, at in enumerate((KELP + .3, KELP + 1.0, KELP + 1.9, KELP + 2.6, KELP + 3.5, DIVE + .5, DIVE + 1.7, DIVE + 3.1, RISE + .3, RISE + .9)):
+        d = rng.uniform(.6, 1.0); k = np.linspace(0, 1, int(d * SR))
+        br_ = sweep_filter(noise(d, .15), 700, 2600, 1.0)[:len(k)]; k = k[:len(br_)]
+        br_ = br_ / np.abs(br_).max() * np.sin(np.pi * k ** .7) ** 2 * (.65 + .35 * np.sin(2 * np.pi * rng.uniform(9, 14) * k * d + i))
+        dry.add(br_, at, .15 * rng.uniform(.7, 1.1), .7 * (-1) ** i)
+    # --- echolocation: slow clicks into the haze, closer among the stalks, the family above him
+    for at, r0, r1, g, p in ((KELP + .2, 12, 40, .085, .1), (KELP + 2.2, 18, 60, .070, .0), (DIVE + 1.4, 14, 50, .055, -.55), (DIVE + 2.9, 12, 60, .05, .4)):
         dry.add(filt(clicks(.75, r0, r1), "lowpass", 6500), at, g, p)
     # --- the rise
     dry.add(whoosh(2.1, 110, 2600, .90), br - 1.98, .72)
@@ -293,7 +301,7 @@ def compose():
     def drum(f=46):
         u = tt(1.6)
         return np.sin(2 * np.pi * (f * u + 55 * (1 - np.exp(-u * 22)) / 22)) * np.exp(-u * 3.8) + .12 * filt(noise(1.6, .5), "lowpass", 700) * np.exp(-u * 16)
-    for at, g in ((FISH - 1.9, .30), (FISH - .9, .34), (FISH - .4, .38), (FISH, .46), (FISH + .9, .30), (DIVE + .2, .34),
+    for at, g in ((KELP, .40), (KELP + 1.6, .28), (KELP + 3.2, .32), (DIVE + .2, .34),
                   (rise, .4), (rise + .5, .42), (rise + 1.0, .46), (rise + 1.33, .5), (rise + 1.58, .55), (br, 1.0), (br + 1.75, .55)):
         music.add(drum(), at, g * .62)
     # --- spaces: the sea is a huge dark hall, the air is open
