@@ -419,7 +419,7 @@ def breach(n):
 
     def cam(f):
         t = f / FPS
-        h = lerp(.10, .95, smooth(-.05, .55, t)) + .07 * np.sin(t * 1.9 + .5) - .55 * smooth(3.45, 4.0, t)
+        h = lerp(.45, .95, smooth(-.05, .55, t)) + .07 * np.sin(t * 1.9 + .5) - .55 * smooth(3.45, 4.0, t)
         pit = lerp(.34, .125, smooth(0, .75, t)) + .035 * np.exp(-((t - TA) / .7) ** 2) - .05 * smooth(2.4, 3.1, t)
         pit += .012 * np.exp(-max(t - TC, 0) * 3) * np.sin(max(t - TC, 0) * 26)              # the thump of the landing
         yaw = lerp(.115, .035, smooth(.4, 2.9, t)) + .006 * np.sin(t * 2.3)
