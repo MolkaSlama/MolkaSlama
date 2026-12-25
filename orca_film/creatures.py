@@ -1,4 +1,4 @@
-"""Fish schools, kelp and sea floor - all plain numpy geometry."""
+"""Fish schools and fractal terrain - all plain numpy geometry."""
 import numpy as np
 from common import *
 from scipy.ndimage import gaussian_filter, map_coordinates
