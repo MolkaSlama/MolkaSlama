@@ -25,6 +25,18 @@ venv/bin/python orca_film/make_film.py film.mp4
 It renders on the CPU (about 3 hours on 4 cores) and can be interrupted and
 resumed. `ORCA_SCALE=0.25` gives a quick preview.
 
+## Make one with another animal
+
+This repository contains a Claude Code skill, [`animal-film`](.claude/skills/animal-film/SKILL.md). Open the
+repository in Claude Code and type
+
+```
+/animal-film wolf in a snowy forest
+```
+
+It comes with a general animal builder (skeleton, skin, fur, eyes, walking, swimming), land and ocean
+scenery, sound blocks, and two finished examples: a red fox and a sea turtle.
+
 ## How it works
 
 | File | Role |

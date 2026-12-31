@@ -1,3 +1,5 @@
-orca_film/build/
+*_film/build/
+.claude/skills/**/__pycache__/
 __pycache__/
+orca_film/build/
 venv/
