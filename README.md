@@ -25,6 +25,18 @@ venv/bin/python orca_film/make_film.py film.mp4
 It renders on the CPU (about 3 hours on 4 cores) and can be interrupted and
 resumed. `ORCA_SCALE=0.25` gives a quick preview.
 
+## Second film: the coral reef
+
+**Watch:** [`orca_reef_film.mp4`](orca_reef_film.mp4) (30 seconds, code in `orca_reef_film/`)
+
+The same orca in a tropical sea. One unbroken take over a coral reef: a turtle alongside, manta rays passing
+overhead against the sun, a whale shark coming out of the blue, moon jellies on the way up. Then a leap in front
+of green islands, and home again beside a manta.
+
+```bash
+venv/bin/python orca_reef_film/make_film.py reef.mp4      # about 2 h 20 on 4 cores, 16 GB of memory
+```
+
 ## Make one with another animal
 
 This repository contains a Claude Code skill, [`animal-film`](.claude/skills/animal-film/SKILL.md). Open the
