@@ -1,12 +1,12 @@
 """Start a film about another animal.
-usage: python new_film.py NAME [folder] [--like fox|turtle|orca] [--title "THROUGH THE EYES OF A"] [--land]
+usage: python new_film.py NAME [folder] [--like legs|turtle|orca] [--title "THROUGH THE EYES OF A"] [--land]
 Copies the engine into folder (default ./NAME_film), sets the title and file name, and puts the nearest
 worked example in place as animal.py. --land also replaces the ocean scenes with the land ones."""
 import argparse, os, re, shutil, sys
 
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 ap = argparse.ArgumentParser()
-ap.add_argument("name"); ap.add_argument("folder", nargs="?"); ap.add_argument("--like", default="fox", choices=("fox", "turtle", "orca"))
+ap.add_argument("name"); ap.add_argument("folder", nargs="?"); ap.add_argument("--like", default="legs", choices=("legs", "turtle", "orca"))
 ap.add_argument("--title"); ap.add_argument("--land", action="store_true")
 a = ap.parse_args()
 slug = re.sub(r"\W+", "_", a.name.lower()).strip("_")

@@ -9,7 +9,7 @@ from land import GOLD, Grass, Ground, conifers, hills, open_land
 
 MEM_GB = 3.7                                                  # one render process; decides how many run side by side
 HERO_FUR = .75                                                # share of animal.FUR; each render process holds its own copy
-EYE_H = .50                                                   # height of its eyes above the ground, m
+EYE_H = animal.EYES["pos"][2]                                                   # height of its eyes above the ground, m
 LANE = lambda y: 2.2 * np.sin(np.asarray(y, float) * .055)    # the trail it follows
 
 

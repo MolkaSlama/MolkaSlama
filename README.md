@@ -35,7 +35,7 @@ repository in Claude Code and type
 ```
 
 It comes with a general animal builder (skeleton, skin, fur, eyes, walking, swimming), land and ocean
-scenery, sound blocks, and two finished examples: a red fox and a sea turtle.
+scenery, sound blocks, and a finished sea turtle and a neutral four-legged mannequin to start from.
 
 ## How it works
 

@@ -5,7 +5,7 @@ Contents: 1 timeline, 2 shot builders, 3 through its eyes, 4 land, 5 water, 6 so
 ## 1 Timeline
 
 `SHOTS` in `common.py`; 672 frames = 28 s. Shapes that worked: eye 104, one long take 392, discovery 96,
-return 80 (orca); eye 120, one long take 552 (fox example). `TITLE_AT` is the frame where the title appears.
+return 80 (orca); eye 120, one long take 552 (land example). `TITLE_AT` is the frame where the title appears.
 Hide cuts in a blink, in darkness inside the pupil, or in a flash of light.
 
 ## 2 Shot builders
@@ -18,7 +18,7 @@ shots there. A `grade` in the settings overrides its table.
 
 ## 3 Through its eyes
 
-- Camera at true eye height, lens 18 to 24 mm. A fox sees the grass from inside, a giraffe from above.
+- Camera at true eye height, lens 18 to 24 mm. A cat sees the grass from inside, a giraffe from above.
 - Head bob at step rate but tiny (about 1 cm, .01 rad). Real animals stabilise their heads; more makes viewers sick.
 - Lean into turns, look around with intent: at the companion, the path, then the light. Turn the gaze slower than 60 degrees/s.
 - For the eye entrance: ease from 3 m to a few centimetres, slow blink at 60 %, focus on the near surface of the

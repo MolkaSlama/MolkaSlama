@@ -414,7 +414,7 @@ class Whiskers:
 # ================================================================== eyes
 def eyeball_material(iris=((.010, .0055, .004), (.060, .030, .017)), size=.60, pupil=.30, shape=1.0, white=((.030, .016, .016), (.085, .050, .048)), fog=None):
     """iris: dark and light colour; size: iris radius (1 = whole ball); pupil radius;
-    shape: 1 round, 3 vertical slit (cat, fox), .35 horizontal bar (goat, horse)."""
+    shape: 1 round, 3 vertical slit (cat), .35 horizontal bar (goat, horse)."""
     m, N = material("eyeball")
     o = N.n("ShaderNodeTexCoord", out="Object")                       # unit sphere, +Y looks out
     x, y, z = N.xyz(o)

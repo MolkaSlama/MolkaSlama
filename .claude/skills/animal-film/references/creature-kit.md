@@ -2,8 +2,8 @@
 
 Contents: 1 the spec, 2 pieces, 3 bones, 4 coat and fur, 5 eyes, 6 movement, 7 body-plan recipes, 8 when it looks wrong
 
-`examples/fox.py` (fur, legs) and `examples/turtle.py` (bare patterned skin, flippers) are complete and
-tested. Start from the nearer one and change numbers before inventing structure.
+`examples/legs.py` (neutral four-legged mannequin with fur) and `examples/turtle.py` (a finished sea turtle: bare patterned
+skin, flippers) are tested. Start from the nearer one; legs.py has the right structure but no species' proportions or coat.
 
 ## 1 The spec
 
@@ -39,7 +39,7 @@ Overlap pieces generously; the fusion makes smooth joins. Fur adds its own lengt
 furred body thinner than the silhouette you want.
 
 Build the head from measurements of the real species (nose to eye, eye to ear, muzzle width, eyeball size): look them up or
-recall them, and write them in the docstring. `fox.H(forward, side, up)` places everything relative to the eyes, so the whole
+recall them, and write them in the docstring. `legs.H(forward, side, up)` places everything relative to the eyes, so the whole
 head can move or tilt with one number. A real head has a braincase, a step in front of the eyes, a narrow bridge, cheek
 muscles, brows, whisker pads and a separate lower jaw.
 
@@ -60,16 +60,16 @@ depth, a head built from real measurements, and an outdoor picture instead of a 
 `Fur` class makes dense wavy underfur plus long straight guard hairs that gather in locks. Each hair is grey at the
 root, coloured in the middle, and where the `tick` mask is high a share of them ends in black. `base` and each
 layer are `(dark, light)` linear RGB, painted in order by the masks; single hairs mix across the borders, so do not
-soften masks too much. Hair scatters light and looks much paler than its colour value: a red fox needs
+soften masks too much. Hair scatters light and looks much paler than its colour value: a strong rusty red needs
 `(.135, .030, .0045)` to `(.36, .105, .016)`, black about .003 to .014, white about .4 to .7.
 
 - Give at least four zones: darker back, plain flank, pale belly and throat, dark points. One flat colour is a toy.
-- Skin (`dim` in fox.py): close to the coat but a little greyer, `rough=.95`, so a thin spot never shines.
+- Skin (`dim` in legs.py): close to the coat but a little greyer, `rough=.95`, so a thin spot never shines.
   Only the nose is moist: `gloss=("nose", roughness, specular)`.
 - Lengths: muzzle 4 mm, forehead 6 to 12, cheeks 35, body 43, breast 56, tail 90, ears 6 outside and 10 to 22 inside,
   legs 6 to 10. Nose and lid margin 0. Short fur is automatically denser.
 - Comb backwards on the trunk, down on the legs, away from the nose on the head, up on the ears.
-- `FUR = 1200000` for a close-up fox. Each render process then needs about 3.7 GB; `MEM_GB` in shots.py
+- `FUR = 1200000` for a close-up of a medium animal. Each render process then needs about 3.7 GB; `MEM_GB` in shots.py
   tells the engine, which starts fewer processes. Use `fur=.6` or less for animals further away.
 - `WHISKERS()` returns `(bone, root, direction, length)` for the left side; also use it for brow hairs.
 - Horse, cow, seal: same class with 5 to 12 mm hair. Feathers are not strands: build wing and tail feathers as rows of
@@ -94,7 +94,7 @@ the lid margin: use it for the dark rim (about 1.5 mm) and to shorten the fur to
 | | size | shape | |
 |---|---|---|---|
 | dog, wolf, bear, big cats | .8 | 1 | round pupil, amber to brown |
-| fox, small cats | .86 | 2.6 | vertical slit |
+| small cats | .86 | 2.6 | vertical slit |
 | horse, deer, sheep, goat | .9 | .4 | horizontal bar, very dark iris, eyes on the side |
 | eagle, owl | .95 | 1 | bright yellow to orange, heavy brow, eyes forward |
 | shark | .9 | 1 to 2 | near-black or pale grey |
@@ -105,8 +105,8 @@ the lid margin: use it for the dark rim (about 1.5 mm) and to shorten the fur to
 ## 6 Movement
 
 - `quadruped(spec, t, rate, stride, lift, gait)` with "walk", "trot" or "gallop". It returns the speed at
-  which the feet do not slide: move the animal at exactly that speed. Rate falls with size: fox trot 1.9
-  cycles/s, wolf 1.6, horse walk .9, elephant walk .5. Stride is about 70 to 90 % of leg length for a walk.
+  which the feet do not slide: move the animal at exactly that speed. Rate falls with size: wolf trot 1.6
+  cycles/s, horse walk .9, elephant walk .5. Stride is about 70 to 90 % of leg length for a walk.
 - `wave(t, rate, amp, chain, axis)`: `"yaw"` for fish, sharks, snakes, crocodiles; `"pitch"` for whales, dolphins,
   seals. Give the body a chain of 5 to 8 bones from chest to tail tip.
 - Flippers and wings: turn shoulder, elbow and tip with growing delay, as `turtle.gait` does. Wings also fold on
@@ -115,7 +115,7 @@ the lid margin: use it for the dark rim (about 1.5 mm) and to shorten the fur to
 
 ## 7 Body plans
 
-- **Dog-like, big cats**: fox spec. Wolf: 1.9x bigger, deeper chest, bigger head, legs 55 % of shoulder height,
+- **Dog-like, big cats**: start from legs.py. Wolf: deep narrow chest, bigger head, legs 55 % of shoulder height,
   shorter ears. Cats: rounder skull, short muzzle, long low back, tail thin.
 - **Hoofed**: longer cannon bones (`pastern`, `hock`), hoof as a short tapered tube, no toes, deep narrow chest,
   long neck, mane as long HAIR on the crest, body hair 5 to 8 mm.

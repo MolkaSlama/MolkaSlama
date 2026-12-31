@@ -1,6 +1,6 @@
 ---
 name: animal-film
-description: Make a short realistic film "through the eyes of an animal" (fox, wolf, shark, turtle, eagle, horse, any species) entirely in Python and Blender, with synthesised sound and no AI video model. Use it whenever the user wants a video, animation, scene or 3D model of an animal built in code, asks for "the same film with another animal", "la même vidéo avec un loup / un dauphin", wants to change or extend one of these films, or wants a new species modelled, even if they only name the animal.
+description: Make a short realistic film "through the eyes of an animal" (wolf, lion, shark, turtle, eagle, horse, any species) entirely in Python and Blender, with synthesised sound and no AI video model. Use it whenever the user wants a video, animation, scene or 3D model of an animal built in code, asks for "the same film with another animal", "la même vidéo avec un loup / un dauphin", wants to change or extend one of these films, or wants a new species modelled, even if they only name the animal.
 ---
 
 # Animal film
@@ -36,10 +36,10 @@ Paths below are relative to this skill's folder, `${CLAUDE_SKILL_DIR}`.
 
 2. **Create the project and tools.**
    ```bash
-   python3 ${CLAUDE_SKILL_DIR}/scripts/new_film.py wolf wolf_film --like fox --land
+   python3 ${CLAUDE_SKILL_DIR}/scripts/new_film.py wolf wolf_film --like legs --land
    python3.13 -m venv venv && venv/bin/pip install -r wolf_film/requirements.txt
    ```
-   `--like fox` for legs and fur, `--like turtle` for flippers, fins or bare skin, `--like orca` for whales
+   `--like legs` for anything on four legs (a neutral mannequin: reshape it completely, it is no species), `--like turtle` for flippers, fins or bare skin, `--like orca` for whales
    and dolphins (keeps `orca.py`). `--land` for scenes on land; without it you get the ocean scenes, which
    still star the orca until you replace it. The `bpy` wheel needs the Python version named in its error
    message if 3.13 does not fit. Put the venv and `build/` in `.gitignore`.
@@ -56,7 +56,7 @@ Paths below are relative to this skill's folder, `${CLAUDE_SKILL_DIR}`.
    to six rounds. Do not start on scenes before the face and the eye hold up in close-up, because the film
    opens there. Then send the portrait to the user.
    Judge it next to your memory of a wildlife photograph, not next to the previous version: the user turned down
-   the first fox and turtle as "not real". Work on `face` until it could pass for a photo, then the whole body.
+   the first animals as "not real". Work on `face` until it could pass for a photo, then the whole body.
    Set `SET = "water"` in animal.py for a swimmer's portrait.
 
 4. **Stage the scenes** in `shots.py` and set `SHOTS` in `common.py` (frames must add up to 672 for 28 s).
