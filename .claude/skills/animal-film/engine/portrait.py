@@ -4,7 +4,7 @@ SPEC is a module next to this file (animal.py -> animal) offering materials() an
 import argparse, importlib, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import *
-from ocean import world, sun_light
+from ocean import world, sun_light, water_groups, Gobo
 from creature import Creature
 from PIL import Image
 import post
@@ -17,13 +17,19 @@ a = ap.parse_args()
 os.makedirs(OUT, exist_ok=True)
 sc = reset()
 spec = importlib.import_module(a.spec)
-skin, fur, eye = spec.materials()
+wet = getattr(spec, "SET", "") == "water" and not a.studio            # swimmers are shown in their element
+fog = tint = None
+if wet:
+    fog, tint, wcol = water_groups(dict(down=(.002, .020, .045), mid=(.018, .150, .225), up=(.16, .50, .58), glow=(.6, .75, .6)), .035, (.30, .45, .84))
+skin, fur, eye = spec.materials(fog, tint)
 t0 = time.time()
 c = Creature("animal", spec, skin, fur=int(getattr(spec, "FUR", 0) * a.fur), fur_mat=fur, eye_mat=eye)
 print(f"built in {time.time() - t0:.1f}s, {len(c.P)} vertices; size (x,y,z) {np.ptp(c.P, 0).round(3)}, lowest z {c.P[:, 2].min():.3f}")
 lo, hi = c.P.min(0), c.P.max(0); mid, S = (lo + hi) / 2, np.linalg.norm(hi - lo)
 if a.studio:
     world(lambda N, d: N.mix(N.step(-.3, .9, N.xyz(d)[2]), (.16, .17, .18), (.62, .68, .76)))
+elif wet:
+    world(wcol); Gobo(z=1.6 * S, size=12 * S, tile=.62 * S, frames=1).pose(0)
 else:                                                             # a clearing, far out of focus
     def wood(N, d):
         z = N.xyz(d)[2]
@@ -33,7 +39,7 @@ else:                                                             # a clearing, 
         c = N.mix(N.step(.25, .75, N.m("ADD", z, N.m("MULTIPLY", N.m("SUBTRACT", n1, .5), .8))), trees, (1.15, 1.30, 1.50))
         return N.mix(N.step(-.16, -.30, z), c, N.mix(n1, (.05, .055, .02), (.11, .11, .04)))
     world(wood)
-sun_light(6.0, (1, .86, .66), .02, (-.10, .75, .52) if not a.studio else (.45, .65, .75))
+sun_light(*((46.0, (1, .97, .84), .02, (.30, .45, .84)) if wet else (6.0, (1, .86, .66), .02, (.45, .65, .75) if a.studio else (-.10, .75, .52))))
 m, N = material("floor"); pos = N.n("ShaderNodeNewGeometry", out="Position")
 sh = N.n("ShaderNodeBsdfDiffuse", {"Color": (.30, .30, .30, 1) if a.studio else N.mix(N.noise(pos, 14, 8, .7), (.022, .026, .008), (.075, .075, .025))})
 if not a.studio:                                                  # the meadow melts into the blurred wood
@@ -41,7 +47,7 @@ if not a.studio:                                                  # the meadow m
     sh = N.n("ShaderNodeMixShader", {0: N.step(3.5 * S, 7 * S, r_), 1: sh, 2: N.n("ShaderNodeBsdfTransparent")})
 output(N, sh)
 z0 = lo[2] - (.0005 if abs(lo[2]) < .02 * S else .6 * S)              # swimmers and fliers hang in the air
-mesh_obj("floor", np.array([[-40, -40, z0], [40, -40, z0], [40, 40, z0], [-40, 40, z0]]) * [S, S, 1], np.array([[0, 1, 2, 3]]), m)
+floor = mesh_obj("floor", np.array([[-40, -40, z0], [40, -40, z0], [40, 40, z0], [-40, 40, z0]]) * [S, S, 1], np.array([[0, 1, 2, 3]]), m)
 if not a.studio and abs(lo[2]) < .02 * S:                        # grass around its feet
     from land import Grass
 
@@ -61,12 +67,12 @@ ims = []
 for v in a.view.split(","):
     if v.startswith("move"):                                       # move0.35 = the gait at t = .35 s
         g = spec.gait(float(v[4:] or 0)); c.pose(g[0], g[1]); v = "quarter" if z0 < -.3 * S else "side"
-    d = dict(side=(.12, 1, .12), left=(.12, 1, .12), right=(.12, -1, .12), front=(1, .22, .12), back=(-1, .45, .25), top=(-.05, .1, 1), below=(.1, .3, -1), quarter=(1, .9, .45)).get(v)
-    tgt, dist, cd.lens = mid, S * 2.6, 90
+    d = dict(side=(.12, 1, .12), glide=(.80, 1, .32), left=(.12, 1, .12), right=(.12, -1, .12), front=(1, .22, .12), back=(-1, .45, .25), top=(-.05, .1, 1), below=(.1, .3, -1), quarter=(1, .9, .45)).get(v)
+    tgt, dist, cd.lens = mid, S * (1.9 if wet else 2.6), 90
     if v in ("face", "eye"):
         tgt = ep * ([1, .3, 1] if v == "face" else 1); d = (.80, .55, .06) if v == "face" else ed
         dist = er * (95 if v == "face" else 20)
-    bpy.data.objects['floor'].hide_render = v == 'below'
+    floor.hide_render = wet or v == 'below'
     d = np.array(d, float); d /= np.linalg.norm(d)
     cam.matrix_world = look_matrix(np.array(tgt) + d * dist, -d)
     cd.dof.use_dof = not a.studio; cd.dof.focus_distance = dist - (er if v in ("eye", "face") else 0); cd.dof.aperture_fstop = {"face": 8.0, "eye": 16}.get(v, 8)

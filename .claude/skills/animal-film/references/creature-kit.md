@@ -29,13 +29,19 @@ thicken the ear or fin a little rather than lowering VOXEL for the whole body.
 
 - `tube(points, half_widths, half_heights, ref)`: trunk, neck, skull with muzzle, legs, tail. `ref` is the
   direction the widths are measured along (default sideways). Taper both ends so they close.
-- `blade(root, tip, chord, lead, trail, thick, bow)`: ears, fins, flukes, flippers, wings. `chord` points to
+- `blade(root, tip, chord, lead, trail, thick, bow)`: fins, flukes, flippers, wings. `chord` points to
   the leading edge; `lead` and `trail` give the outline at equal steps from root to tip.
+- `cup(root, tip, face, width, depth, thick)`: a hollow ear, open towards `face`.
 - `ball(centre, radii)`: cheeks, nose, haunches, joints.
 - `both(part)` adds the mirrored twin, `mirror(part)` returns only the twin.
 
 Overlap pieces generously; the fusion makes smooth joins. Fur adds its own length to the outline, so make a
 furred body thinner than the silhouette you want.
+
+Build the head from measurements of the real species (nose to eye, eye to ear, muzzle width, eyeball size): look them up or
+recall them, and write them in the docstring. `fox.H(forward, side, up)` places everything relative to the eyes, so the whole
+head can move or tilt with one number. A real head has a braincase, a step in front of the eyes, a narrow bridge, cheek
+muscles, brows, whisker pads and a separate lower jaw.
 
 ## 3 Bones
 
@@ -46,21 +52,44 @@ Hind knees point forward, hocks backward; elbows backward. The rest pose decides
 
 ## 4 Coat and fur
 
-`coat_material(base, layers, ...)`: `base` and each layer are `(dark, light)` linear RGB, layers paint over in
-order using the masks. Real "black" is about .01 to .04, "white" .5 to .75; pure values look like plastic.
-Use darker colours for the skin than for the fur above it. `near(P, a, b, r=...)` makes a soft patch
-around a line and `smooth(a, b, x)` a soft edge; use `np.abs(y)` to paint both sides at once.
-Spots, stripes and scales: distances to scattered points (`cKDTree`), sines along the body, see turtle.
+The user rejected the first animals of this kit because they "do not look real". What made the difference, in
+order of effect: single hairs visible against the light, more than one colour per hair, an eye with lids and
+depth, a head built from real measurements, and an outdoor picture instead of a grey set.
 
-Hair length: face 4 to 13 mm, body 20 to 40, ruff and tail longer, legs about 7, nose and eyelids 0.
-Comb backwards on the trunk, down on the legs, towards the tip on the ears. 170 000 strands suit a fox in
-close-up; use a fraction for distant animals (`fur=.4 * FUR`). Feathers are not strands: build wing and
-tail feathers as rows of overlapping thin `blade()`s or flat meshes, and use short strands only for down.
+**Fur.** `fur_material(base, layers, ...)` is used for the strands and `coat_material` for the skin below. The
+`Fur` class makes dense wavy underfur plus long straight guard hairs that gather in locks. Each hair is grey at the
+root, coloured in the middle, and where the `tick` mask is high a share of them ends in black. `base` and each
+layer are `(dark, light)` linear RGB, painted in order by the masks; single hairs mix across the borders, so do not
+soften masks too much. Hair scatters light and looks much paler than its colour value: a red fox needs
+`(.135, .030, .0045)` to `(.36, .105, .016)`, black about .003 to .014, white about .4 to .7.
+
+- Give at least four zones: darker back, plain flank, pale belly and throat, dark points. One flat colour is a toy.
+- Skin (`dim` in fox.py): close to the coat but a little greyer, `rough=.95`, so a thin spot never shines.
+  Only the nose is moist: `gloss=("nose", roughness, specular)`.
+- Lengths: muzzle 4 mm, forehead 6 to 12, cheeks 35, body 43, breast 56, tail 90, ears 6 outside and 10 to 22 inside,
+  legs 6 to 10. Nose and lid margin 0. Short fur is automatically denser.
+- Comb backwards on the trunk, down on the legs, away from the nose on the head, up on the ears.
+- `FUR = 1200000` for a close-up fox. Each render process then needs about 3.7 GB; `MEM_GB` in shots.py
+  tells the engine, which starts fewer processes. Use `fur=.6` or less for animals further away.
+- `WHISKERS()` returns `(bone, root, direction, length)` for the left side; also use it for brow hairs.
+- Horse, cow, seal: same class with 5 to 12 mm hair. Feathers are not strands: build wing and tail feathers as rows of
+  overlapping thin `blade()`s or flat meshes, and use short strands only for down.
+
+**Bare skin, scales, shell.** Patterns painted per vertex look like a cartoon because the mesh is coarser than the
+pattern. Use masks only for zones and draw everything small in the shader: `coat_material(..., detail=fn)` where
+`fn(N, pos, col, rough)` returns `(colour, height in metres, roughness)`. `pos` is the rest position, so the
+pattern stays on the skin when it bends. `scales(N, pos, size)` gives polygonal scales. Always give relief as well as
+colour, uneven seams, and some dirt: algae, scratches, worn edges (see `_detail` in turtle.py).
+
+`near(P, a, b, r=...)` makes a soft patch around a line, `smooth(a, b, x)` a soft edge; `np.abs(y)` paints both sides.
+Stripes and spots of a furred animal: masks from sines or scattered points; the hairs break up their edges.
 
 ## 5 Eyes
 
 `pos` is roughly on the surface; the builder slides the eye along `dir` until it sits in the head and opens a
-socket. `sink` 1 is deep, .7 bulging. `eyeball_material(iris, size, pupil, shape)`:
+socket. `sink` 1 is deep, .8 bulging. The skin is refined there and rises
+into lids round an almond opening (`open`, `tilt`); the iris lies behind a clear cornea. `lid_edge(P, EYES)` is the distance from
+the lid margin: use it for the dark rim (about 1.5 mm) and to shorten the fur towards the eye. `eyeball_material(iris, size, pupil, shape)`:
 
 | | size | shape | |
 |---|---|---|---|
@@ -100,6 +129,8 @@ socket. `sink` 1 is deep, .7 bulging. `eyeball_material(iris, size, pupil, shape
 
 ## 8 When it looks wrong
 
+- *Plastic*: skin shows through or shines. More strands, longer hair there, rougher and greyer skin.
+- *Painted-looking fur*: the denoiser smeared it. Raise `crisp` (shot setting, .1 to .3; mixes the undenoised picture back) and samples.
 - *Toy-like*: head too big or legs too thick. Check the ratio shoulder height : body length : head length.
 - *Staring*: iris fully visible all round. Lower `open`, raise `sink`, darken the iris.
 - *Limb collapses when bent*: bone heads are not inside the joint, or the radius is too small.

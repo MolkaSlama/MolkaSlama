@@ -17,8 +17,8 @@ else:
 d = os.path.join(OUT, "test", a.shot); shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
 if "from ocean" in open(os.path.join(here, "shots.py")).read():
     subprocess.run([sys.executable, "-c", "import ocean; ocean.caustics()"], cwd=here, check=True)     # cached after the first time
-nw = min(os.cpu_count(), len(fr))
-ps = [subprocess.Popen([sys.executable, os.path.join(here, "render.py"), a.shot, "--frames", ",".join(map(str, fr)), "--part", f"{i}/{nw}", "--threads", "1",
+nw = min(workers(), len(fr))
+ps = [subprocess.Popen([sys.executable, os.path.join(here, "render.py"), a.shot, "--frames", ",".join(map(str, fr)), "--part", f"{i}/{nw}", "--threads", str(-(-os.cpu_count() // nw)),
                         "--scale", a.scale, "--samples", a.samples, "--dir", "test"], stdout=open(os.path.join(d, f"log{i}"), "w"), stderr=subprocess.STDOUT) for i in range(nw)]
 bad = [i for i, p in enumerate(ps) if p.wait()]
 logs = [open(os.path.join(d, f"log{i}"), errors="ignore").read() for i in range(nw)]

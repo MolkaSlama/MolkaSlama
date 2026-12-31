@@ -226,6 +226,12 @@ def rot(rx=0, ry=0, rz=0):
     return Z @ Y @ X
 
 
+def rest_attr(o, P):
+    """Position in the rest pose: patterns read from it stay glued to the skin when it bends."""
+    a = o.data.attributes.new("rest", "FLOAT_VECTOR", "POINT")
+    a.data.foreach_set("vector", np.asarray(P, np.float32).ravel())
+
+
 class Creature:
     """creature.o is the Blender object to bake() along a path; call pose() every frame."""
     cache = {}
@@ -240,6 +246,7 @@ class Creature:
         self.o.data.materials.clear(); self.o.data.materials.append(mat)
         for k, v in self.masks.items():
             set_attr(self.o, k, v)
+        rest_attr(self.o, self.P)
         self.o.scale = (scale,) * 3
         self.fur = Fur(self, fur, fur_mat or mat, seed, fur_width) if fur else None
         self.whiskers = Whiskers(self) if fur and hasattr(spec, "WHISKERS") else None
@@ -470,6 +477,7 @@ class Eye:
         for m, v in c.masks.items():
             set_attr(self.lid, m, np.full(self.n * self.k, v[near_]))
         set_attr(self.lid, "rim", rim)
+        rest_attr(self.lid, get_verts(self.lid) + self.p)
 
     def pose(self, G):
         R, t = G[self.bone]
@@ -492,15 +500,23 @@ class Eye:
 
 
 # ================================================================== coat
+def scales(N, pos, size, jitter=.85, stretch=(1, 1, 1)):
+    """Polygonal scales of about `size` metres. Returns (distance to the seam in metres, a random 0..1 per scale)."""
+    q = N.v("SCALE", N.v("MULTIPLY", N.v("ADD", pos, N.v("SCALE", N.n("ShaderNodeTexNoise", {"Vector": pos, "Scale": .35 / size, "Detail": 2}, out="Color"), scale=.5 * size)), stretch), scale=1 / size)
+    e = N.n("ShaderNodeTexVoronoi", {"Vector": q, "Scale": 1.0, "Randomness": jitter}, out="Distance", feature="DISTANCE_TO_EDGE")
+    c = N.n("ShaderNodeTexVoronoi", {"Vector": q, "Scale": 1.0, "Randomness": jitter}, out="Color", feature="F1")
+    return N.m("MULTIPLY", e, size), N.xyz(c)[0]
+
+
 def lerp_(N, k, a, b):
-    return N.m("ADD", a, N.m("MULTIPLY", k, b - a))
+    return N.m("ADD", N.m("MULTIPLY", N.m("SUBTRACT", 1, k), a), N.m("MULTIPLY", k, b))
 
 
-def coat_material(base, layers=(), fog=None, tint=None, rough=.55, spec=.25, mottle=.35, scale=6.0, bump=(60, .35, .002), hair=False, rim=(.012, .009, .008), wet=0.0, gloss=None):
+def coat_material(base, layers=(), fog=None, tint=None, rough=.55, spec=.25, mottle=.35, scale=6.0, bump=(60, .35, .002), hair=False, rim=(.012, .009, .008), wet=0.0, gloss=None, detail=None):
     """base = (dark, light) linear RGB. layers = [(mask name, dark, light), ...] painted in order.
     Masks come from paint(); `rim` darkens the eyelid margin. hair=True for the Fur strands."""
     m, N = material("coat")
-    pos = N.n("ShaderNodeTexCoord", out="Object")
+    pos = N.n("ShaderNodeAttribute", out="Vector", attribute_name="rest")
     v = N.attr("rnd") if hair else N.noise(pos, scale * 6, 5, .65)
     v = N.m("ADD", N.m("MULTIPLY", N.noise(pos, scale, 5, .6), 1 - mottle), N.m("MULTIPLY", v, mottle))
     k = N.step(.25, .75, v)
@@ -508,6 +524,9 @@ def coat_material(base, layers=(), fog=None, tint=None, rough=.55, spec=.25, mot
     col = N.mix(k, *base)
     for name, lo, hi in layers:
         col = N.mix(N.step(.25, .75, N.m("ADD", N.attr(name), wob)), col, N.mix(k, lo, hi))
+    height = None
+    if detail:                                                           # pixel-fine scales, wrinkles, growth rings
+        col, height, rough = detail(N, pos, col, rough)
     if not hair:
         col = N.mix(N.attr("rim"), col, rim)
     if tint:
@@ -517,6 +536,9 @@ def coat_material(base, layers=(), fog=None, tint=None, rough=.55, spec=.25, mot
     d = {"Base Color": col, "Roughness": rough, "Specular IOR Level": spec, "Coat Weight": wet if hair else N.m("MAXIMUM", wet, N.m("MULTIPLY", N.attr("rim"), .7)), "Coat Roughness": .08}
     if not hair and bump:
         d["Normal"] = N.bump(N.noise(pos, bump[0], 4, .6), bump[1], bump[2])
+        if height is not None:                                           # height is in metres
+            b = N.n("ShaderNodeBump", {"Height": height, "Strength": 1.0, "Distance": 1.0, "Normal": d["Normal"]})
+            d["Normal"] = b
     sh = N.n("ShaderNodeBsdfPrincipled", d)
     if hair:                                                             # light passes through and along hair
         sh = N.n("ShaderNodeMixShader", {0: .30, 1: sh, 2: N.n("ShaderNodeBsdfTranslucent", {"Color": col})})

@@ -55,6 +55,9 @@ Paths below are relative to this skill's folder, `${CLAUDE_SKILL_DIR}`.
    Look at every picture with the Read tool and compare it with what you know of the species. Expect three
    to six rounds. Do not start on scenes before the face and the eye hold up in close-up, because the film
    opens there. Then send the portrait to the user.
+   Judge it next to your memory of a wildlife photograph, not next to the previous version: the user turned down
+   the first fox and turtle as "not real". Work on `face` until it could pass for a photo, then the whole body.
+   Set `SET = "water"` in animal.py for a swimmer's portrait.
 
 4. **Stage the scenes** in `shots.py` and set `SHOTS` in `common.py` (frames must add up to 672 for 28 s).
    Read `references/film-craft.md` for staging, light, POV motion, sound and the traps already met.

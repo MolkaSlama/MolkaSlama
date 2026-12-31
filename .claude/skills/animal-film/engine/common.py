@@ -18,6 +18,20 @@ SHOTS = [("eye", 104), ("swim", 392), ("breach", 96), ("plunge", 80)]
 assert sum(n for _, n in SHOTS) == 28 * FPS
 
 
+def workers():
+    """How many render processes fit: one per core, fewer when the scenes are heavy.
+    shots.py says what one process needs with MEM_GB = ... (a furred hero: about 3.7)."""
+    import re
+    here = os.path.dirname(os.path.abspath(__file__))
+    need = re.search(r"^MEM_GB = ([\d.]+)", open(os.path.join(here, "shots.py")).read(), re.M)
+    cpu = os.cpu_count()
+    try:
+        free = int(re.search(r"MemAvailable: +(\d+)", open("/proc/meminfo").read())[1]) / 1e6
+    except (OSError, TypeError):
+        return cpu
+    return int(os.environ.get("ORCA_WORKERS", 0)) or max(1, min(cpu, int(free * .92 / float(need[1] if need else 1))))
+
+
 def shot_start(name):
     t = 0
     for n, l in SHOTS:

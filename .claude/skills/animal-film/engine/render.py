@@ -60,7 +60,7 @@ else:
     fr = [int(x) for x in a.frames.split(",")]
 # meshes are rebuilt per frame, so only camera/object motion needs blurring
 for o in bpy.data.objects:
-    if o.type == "MESH":
+    if o.type in ("MESH", "CURVES"):                    # CURVES: millions of hairs, twice the memory for nothing
         o.cycles.use_deform_motion = False
 i_, n_ = map(int, a.part.split("/"))
 for f in list(fr)[i_::n_]:

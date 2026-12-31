@@ -9,10 +9,10 @@ CN, CF = 512, 96                                                     # caustic t
 
 
 # ------------------------------------------------------------------ caustics
-def caustics():
+def caustics(frames=CF):
     """Refract a grid of photons through an animated periodic wave field and
     count where they land: genuine caustics, tileable in space and time."""
-    path = os.path.join(OUT, "caustics.npy")
+    path = os.path.join(OUT, "caustics.npy" if frames == CF else f"caustics{frames}.npy")
     if os.path.exists(path):
         return np.load(path, mmap_mode="r")
     os.makedirs(OUT, exist_ok=True)
@@ -27,9 +27,9 @@ def caustics():
     M = 1400
     g = (np.arange(M) + .5) / M
     X, Y = np.meshgrid(g, g, indexing="ij")
-    out = np.empty((CF, CN, CN), np.float16)
+    out = np.empty((frames, CN, CN), np.float16)
     from scipy.ndimage import gaussian_filter
-    for f in range(CF):
+    for f in range(frames):
         gx = np.zeros_like(X); gy = np.zeros_like(X)
         for kx, ky, p, w, a in waves:
             s = np.sin(2 * np.pi * (kx * X + ky * Y - w * f / CF) + p) * a
@@ -47,8 +47,8 @@ class Gobo:
     """Invisible sheet just under the surface that filters the sun light through
     the caustic pattern, so every object receives it with correct shadows."""
 
-    def __init__(self, z=-.25, size=260, tile=4.6, contrast=1.0):
-        self.c = caustics()
+    def __init__(self, z=-.25, size=260, tile=4.6, contrast=1.0, frames=CF):
+        self.c = caustics(frames)
         self.img = bpy.data.images.new("caustic", CN, CN, float_buffer=True, is_data=True)
         m, N = material("gobo")
         p = N.n("ShaderNodeNewGeometry", out="Position")
@@ -68,7 +68,7 @@ class Gobo:
         self.o = o
 
     def pose(self, frame):
-        a = np.asarray(self.c[int(frame) % CF], np.float32)
+        a = np.asarray(self.c[int(frame) % len(self.c)], np.float32)
         px = np.ones((CN, CN, 4), np.float32)
         px[..., :3] = a[..., None]
         self.img.pixels.foreach_set(px.ravel())

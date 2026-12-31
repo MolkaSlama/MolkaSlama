@@ -7,7 +7,9 @@ import animal
 from creature import Creature
 from land import GOLD, Grass, Ground, conifers, hills, open_land
 
-EYE_H = .47                                                   # height of its eyes above the ground, m
+MEM_GB = 3.7                                                  # one render process; decides how many run side by side
+HERO_FUR = .75                                                # share of animal.FUR; each render process holds its own copy
+EYE_H = .50                                                   # height of its eyes above the ground, m
 LANE = lambda y: 2.2 * np.sin(np.asarray(y, float) * .055)    # the trail it follows
 
 
@@ -57,7 +59,7 @@ def eye(n):
     """It comes trotting towards us out of the grass, and we drift into its eye."""
     haze, g = place()
     path = lambda s: (float(LANE(s)), s, float(g.height(LANE(s), s)))
-    a = walker("hero", haze, path, n)
+    a = walker("hero", haze, path, n, fur=HERO_FUR)
     E = animal.EYES
     e0, d0 = np.array(E["at"]) * [1, -1, 1], np.array(E["dir"], float) * [1, -1, 1]     # its right eye: the sunlit side
     d0 /= np.linalg.norm(d0)
@@ -65,7 +67,7 @@ def eye(n):
 
     def cam(f):
         t = max(f, 0) / FPS; k = np.clip(t / T, 0, 1)
-        a.pose(*animal.gait(t)[:2])
+        a.G = a.frames(*animal.gait(t)[:2])                          # bones only: posing a million hairs is slow
         M = np.array(a.at(f))
         e = M[:3, :3] @ a.point(E["bone"], e0) + M[:3, 3]
         R = M[:3, :3] @ a.G[E["bone"]][0]
@@ -90,7 +92,7 @@ def eye(n):
         c.data.dof.focus_distance = ds
         c.data.dof.aperture_fstop = 2.8 + 14 * float(smooth(.8, .05, ds))
         set_value("pupil", .40 + .30 * float(smooth(.75 * n, n, f)))
-    return update, dict(samples=20, rays=None, grade=LOOK, sun=haze.sun)
+    return update, dict(samples=20, rays=None, grade=LOOK, crisp=.14, sun=haze.sun)
 
 
 # ================================================================== 2  THE RUN
@@ -121,7 +123,7 @@ def run(n):
     def update(f):
         t = f / FPS
         gr.pose(t, push=(float(LANE(S(t))), float(S(t)), .35)); mate.go(t)
-    return update, dict(samples=16, rays=None, grade=LOOK, sun=haze.sun)
+    return update, dict(samples=16, rays=None, grade=LOOK, crisp=.14, sun=haze.sun)
 
 
 BUILD = dict(eye=eye, run=run)
