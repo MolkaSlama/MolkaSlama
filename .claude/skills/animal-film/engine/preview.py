@@ -27,8 +27,8 @@ if bad or not os.path.exists(f"{d}/{fr[-1]:04d}.exr"):
 print("\n".join(l for t in logs for l in t.splitlines() if l.startswith("[" + a.shot))[-900:])
 ims = []
 for f in fr:
-    p = f"{d}/{f:04d}"; i, z = post.load(p + ".exr")
-    ims.append(Image.fromarray((post.finish(i, z, json.load(open(p + ".json")), a.shot, f) * 255).astype("uint8")))
+    p = f"{d}/{f:04d}"; meta = json.load(open(p + ".json")); i, z = post.load(p + ".exr", meta.get("crisp") or 0)
+    ims.append(Image.fromarray((post.finish(i, z, meta, a.shot, f) * 255).astype("uint8")))
 w, h = ims[0].size; c = min(a.cols, len(ims))
 o = Image.new("RGB", (w * c, h * -(-len(ims) // c)))
 for i, m in enumerate(ims):

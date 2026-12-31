@@ -43,6 +43,7 @@ if a.threads:
 s.render.resolution_percentage = 100
 s.view_settings.view_transform = "Standard"
 s.view_layers[0].use_pass_z = True
+s.view_layers[0].cycles.denoising_store_passes = bool(cfg.get("crisp"))      # keep the noisy picture too, see post.load
 im = s.render.image_settings
 if hasattr(im, "media_type"):
     im.media_type = "MULTI_LAYER_IMAGE"
@@ -73,7 +74,7 @@ for f in list(fr)[i_::n_]:
     t1 = time.time()
     s.render.filepath = p + ".tmp.exr"
     bpy.ops.render.render(write_still=True)
-    json.dump(dict(m=[list(r) for r in c.matrix_world], lens=c.data.lens, rays=cfg.get("rays"), grade=cfg.get("grade"), sun=[float(x) for x in cfg.get("sun", getattr(shots, "SUN", (0, 0, 1)))]), open(p[:-4] + ".json", "w"))
+    json.dump(dict(m=[list(r) for r in c.matrix_world], lens=c.data.lens, rays=cfg.get("rays"), grade=cfg.get("grade"), crisp=cfg.get("crisp"), sun=[float(x) for x in cfg.get("sun", getattr(shots, "SUN", (0, 0, 1)))]), open(p[:-4] + ".json", "w"))
     os.replace(p + ".tmp.exr", p)
     print(f"[{a.shot}] {f} prep {t1 - t0:.1f}s render {time.time() - t1:.1f}s", flush=True)
 if a.blend:

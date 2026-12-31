@@ -9,10 +9,15 @@ from PIL import Image
 from common import *
 
 
-def load(p):
+def load(p, crisp=0.0):
+    """crisp 0..1: how much of the undenoised picture to mix back in; keeps single hairs sharp, reads as film grain."""
     ch = {k: v for part in OpenEXR.File(p, separate_channels=True).parts for k, v in part.channels.items()}
     g = lambda e: np.asarray(next(v.pixels for k, v in ch.items() if k.endswith(e)), np.float32)
-    return np.nan_to_num(np.stack([g("Combined.R"), g("Combined.G"), g("Combined.B")], -1)), g("Depth.Z")
+    c = np.nan_to_num(np.stack([g("Combined.R"), g("Combined.G"), g("Combined.B")], -1))
+    if crisp and any("Noisy" in k for k in ch):
+        n = np.nan_to_num(np.stack([g("Noisy Image." + k) for k in "RGB"], -1))
+        c = c + crisp * (np.minimum(n, c * 4 + .2) - c)                    # without its fireflies
+    return c, g("Depth.Z")
 
 
 _c = None
@@ -208,8 +213,9 @@ def run(shot, frames=None, raw="raw", out="graded"):
             if lid_opening(shot, f, shot_len(shot)) < 1e-6:        # eye shut: nothing to render
                 Image.new("RGB", (int(W * .75), int(H * .75) // 2 * 2)).save(os.path.join(OUT, out, f"{shot_start(shot) + f:04d}.png"))
             continue
-        img, z = load(p)
-        im = finish(img, z, json.load(open(p[:-4] + ".json")), shot, f, shot_start(shot) + f)
+        meta = json.load(open(p[:-4] + ".json"))
+        img, z = load(p, meta.get("crisp") or 0)
+        im = finish(img, z, meta, shot, f, shot_start(shot) + f)
         Image.fromarray((im * 255 + .5).astype(np.uint8)).save(os.path.join(OUT, out, f"{shot_start(shot) + f:04d}.png"), compress_level=2)
 
 

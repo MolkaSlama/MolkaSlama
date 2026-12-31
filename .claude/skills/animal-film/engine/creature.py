@@ -56,6 +56,24 @@ def blade(root, tip, chord, lead, trail, thick, bow=(0, 0, 0), n=28, rows=40):
     return _cap(V.reshape(-1, 3), rows, n)
 
 
+def cup(root, tip, face, width, depth, thick, bow=(0, 0, 0), n=26, rows=44):
+    """Hollow ear: a thin shell from root to tip, open towards `face`. width = half widths and
+    depth = how far the edges curl towards `face`, both at equal steps root -> tip."""
+    root, tip, face, bow = (np.asarray(x, float) for x in (root, tip, face, bow))
+    ax = (tip - root) / np.linalg.norm(tip - root)
+    f = face - ax * (face @ ax); f /= np.linalg.norm(f); a = np.cross(ax, f)
+    s = np.linspace(0, 1, rows); g = lambda y: PchipInterpolator(np.linspace(0, 1, len(y)), y)(s)
+    w, d = g(width), g(depth)
+    q = np.linspace(-1, 1, n)
+    c = (root + (tip - root) * s[:, None] + bow * np.sin(np.pi * s)[:, None])[:, None]
+    th = thick * (1 - .30 * s[:, None]) / 2
+    X, Y = np.sin(q * 1.35) / np.sin(1.35) * w[:, None], d[:, None] * (q ** 2)
+    nx, ny = -np.gradient(Y, axis=1), np.gradient(X, axis=1); ln = np.hypot(nx, ny) + 1e-12       # thickness across the shell
+    side = lambda k: c + a * (X + k * th * nx / ln)[..., None] + f * (Y + k * th * ny / ln)[..., None]
+    front, back = side(1), side(-1)
+    return _cap(np.concatenate([front, back[:, ::-1]], 1).reshape(-1, 3), rows, 2 * n)
+
+
 def ball(c, r, n=40):
     """Ellipsoid, r = scalar or (x, y, z) radii."""
     r = np.broadcast_to(r, 3)
@@ -120,6 +138,8 @@ def build_skin(spec, lod=0):
     s = tmp.modifiers.new("s", "SMOOTH"); s.iterations, s.factor = getattr(spec, "RELAX", 10) // (1 + lod), .5
     me = bpy.data.meshes.new_from_object(tmp.evaluated_get(bpy.context.evaluated_depsgraph_get()))
     bpy.data.objects.remove(tmp)
+    if getattr(spec, "EYES", None) and not lod:
+        refine(me, spec.EYES)
     P, N = get_verts(me), normals(me)
     if hasattr(spec, "sculpt"):
         P = np.asarray(spec.sculpt(P, N), float)
@@ -141,11 +161,55 @@ def seat_eyes(P, E):
     E["at"] = p
     P = P.copy()
     for s in (1, -1):
-        q = P - p * [1, s, 1]; ds = d * [1, s, 1]; a = q @ ds
-        off = np.linalg.norm(q - a[:, None] * ds, axis=1)
-        k = (off < .90 * r) & (a > -.2 * r) & (a < 3 * r)
-        P[k] -= ds * (a[k] + .2 * r)[:, None] * smooth(.90 * r, .72 * r, off[k])[:, None]
+        ds = d * [1, s, 1]
+        def rel():
+            q = P - p * [1, s, 1]; a = q @ ds
+            return a, np.linalg.norm(q - a[:, None] * ds, axis=1)
+        a, off = rel()
+        zone = (off < 3.2 * r) & (a > -2.6 * r) & (P[:, 1] * s > -.1 * r)
+        # living lids: the skin rises to wrap the ball, then runs out into the face
+        k = off / r
+        lid = r * np.where(k < .80, np.sqrt(np.maximum(1.10 ** 2 - k ** 2, 0)), .755 - 1.05 * (k - .80) - .10 * np.maximum(k - 1.5, 0) ** 2)
+        up = np.logaddexp(a / (.10 * r), lid / (.10 * r)) * .10 * r - a
+        P[zone] += ds * (up * smooth(3.2 * r, 2.2 * r, off))[zone][:, None]
+        # the almond opening
+        a, off = rel()
+        e = lid_edge(P, E)
+        k = (e < 0) & zone
+        P[k] -= ds * (a[k] + .1 * r)[:, None] * smooth(0, -.07 * r, e[k])[:, None]
     return P
+
+
+def lid_edge(P, E):
+    """Distance from the margin of the open eye, along the skin: negative inside the opening.
+    Use it to place the dark rim, the first hairs and markings."""
+    r = E["r"]; d = np.asarray(E["dir"], float); d /= np.linalg.norm(d)
+    x = np.cross(d, (0, 0, 1.0)); x /= np.linalg.norm(x); z = np.cross(x, d)
+    q = np.stack([P[:, 0], np.abs(P[:, 1]), P[:, 2]], 1) - np.asarray(E.get("at", E["pos"]))
+    wa, ha = np.radians(E.get("open", (46, 34))); t = np.radians(E.get("tilt", 0))
+    X, Z = q @ x, q @ z
+    X, Z = X * np.cos(t) + Z * np.sin(t), -X * np.sin(t) + Z * np.cos(t)
+    w, h = np.sin(wa) * r, np.sin(ha) * r
+    e = ((np.abs(X) / w) ** 1.6 + (np.abs(Z) / h) ** 1.6) ** (1 / 1.6)
+    out = (e - 1) * np.hypot(X, Z) / np.maximum(e, 1e-6)
+    return np.where(q @ d > -.6 * r, out, 9.0)
+
+
+def refine(me, E, cuts=3):
+    """Finer skin around the eyes, where the film looks closest."""
+    import bmesh
+    bm = bmesh.new(); bm.from_mesh(me)
+    d = Vector(E["dir"]).normalized(); p = Vector(E["pos"]); r = E["r"]
+    for i in range(cuts):
+        def near_(v):
+            q = Vector((v.co.x, abs(v.co.y), v.co.z)) - p; a = q.dot(d)
+            return a > -2.5 * r and (q - a * d).length < (2.3, 1.7, 1.2)[i] * r
+        ed = [e for e in bm.edges if near_(e.verts[0]) and near_(e.verts[1])]
+        bmesh.ops.subdivide_edges(bm, edges=ed, cuts=1, use_grid_fill=True, smooth=.5)
+    i = 0; vs = [v for v in bm.verts if near_(v)]
+    for _ in range(4):
+        bmesh.ops.smooth_vert(bm, verts=vs, factor=.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    bm.to_mesh(me); bm.free(); me.update()
 
 
 def normals(me):
@@ -166,7 +230,7 @@ class Creature:
     """creature.o is the Blender object to bake() along a path; call pose() every frame."""
     cache = {}
 
-    def __init__(self, name, spec, mat, lod=0, fur=0, fur_mat=None, eye_mat=None, scale=1.0, seed=0, fur_width=.00016):
+    def __init__(self, name, spec, mat, lod=0, fur=0, fur_mat=None, eye_mat=None, scale=1.0, seed=0, fur_width=.000045):
         key = (getattr(spec, "__name__", id(spec)), lod)
         if key not in Creature.cache:
             Creature.cache[key] = build_skin(spec, lod)
@@ -178,6 +242,7 @@ class Creature:
             set_attr(self.o, k, v)
         self.o.scale = (scale,) * 3
         self.fur = Fur(self, fur, fur_mat or mat, seed, fur_width) if fur else None
+        self.whiskers = Whiskers(self) if fur and hasattr(spec, "WHISKERS") else None
         self.eyes = []
         if getattr(spec, "EYES", None):
             em = eye_mat or eyeball_material()
@@ -207,6 +272,8 @@ class Creature:
         set_verts(self.o, np.einsum("nij,nj->ni", self.B[0], self.P) + self.B[1])
         if self.fur:
             self.fur.pose(self.B)
+        if self.whiskers:
+            self.whiskers.pose(G)
         for e in self.eyes:
             e.pose(G)
 
@@ -244,45 +311,101 @@ class Strands:
         self.cu.update_tag()
 
 
-class Fur:
-    """Combed coat rooted on the skin; it follows the bones exactly like the skin does."""
+def _flow(P, seed, size):
+    """Smooth random unit-less vector field: neighbours wander together."""
+    r = np.random.default_rng(seed); k = r.normal(0, 1 / size, (3, 14, 3)); ph = r.uniform(0, 6.28, (3, 14))
+    return np.stack([np.sin(P @ k[i].T + ph[i]).sum(1) for i in range(3)], 1) / 14 ** .5
 
-    def __init__(self, c, count, mat, seed=0, width=.00016, K=5):
+
+class Fur:
+    """A real coat has two layers: dense, fine, wavy underfur, and long straight guard hairs that
+    gather in locks. Both are combed, rooted on the skin and follow the bones like the skin does."""
+
+    def __init__(self, c, count, mat, seed=0, width=.000045, under=.55, K=6):
         r = np.random.default_rng(seed)
         me = c.o.data; me.calc_loop_triangles()
         T = np.empty(len(me.loop_triangles) * 3, np.int32); me.loop_triangles.foreach_get("vertices", T); T = T.reshape(-1, 3)
         L, comb = c.spec.HAIR(c.P, c.N)
         L = np.asarray(L, float)
-        A = np.linalg.norm(np.cross(c.P[T[:, 1]] - c.P[T[:, 0]], c.P[T[:, 2]] - c.P[T[:, 0]]), axis=1) * (L[T].mean(1) > .0008)
-        A *= np.clip(np.median(L) / np.maximum(L[T].mean(1), 1e-4), .5, 4) ** .8           # short fur is denser
-        t = T[r.choice(len(T), count, p=A / A.sum())]
+        area = np.linalg.norm(np.cross(c.P[T[:, 1]] - c.P[T[:, 0]], c.P[T[:, 2]] - c.P[T[:, 0]]), axis=1) * (L[T].mean(1) > .0008)
+        area *= np.clip(np.median(L) / np.maximum(L[T].mean(1), 1e-4), .5, 12) ** 1.6                # short fur is denser
+        t = T[r.choice(len(T), count, p=area / area.sum())]
         b = r.dirichlet((1, 1, 1), count)
         mix = lambda x: np.einsum("nk,nk...->n...", b, x[t])
         root, nr, ln, cm = mix(c.P), mix(c.N), mix(L), mix(np.broadcast_to(np.asarray(comb, float), c.P.shape))
+        un = r.uniform(size=count) < under
+        un &= ln > .006
         nr /= np.linalg.norm(nr, axis=1, keepdims=True)
+        size = np.ptp(c.P[:, 0])
+        cm = cm / (np.linalg.norm(cm, axis=1, keepdims=True) + 1e-6) + .34 * _flow(root, seed, .030 * size) * smooth(.004, .02, ln)[:, None]
         cm = cm - nr * (cm * nr).sum(1, keepdims=True); cm /= np.linalg.norm(cm, axis=1, keepdims=True) + 1e-6
-        # hairs gather in small locks: they share a wandering direction with their neighbours
-        k = max(1, count // 26); i = cKDTree(root[:k]).query(root)[1]
-        lock = r.normal(0, .30, (k, 3))[i]
-        ln = ln * r.uniform(.65, 1.15, count)
-        lift = r.uniform(.30, .62, count)
-        d0 = nr * lift[:, None] + cm + lock * .6 + r.normal(0, .10, (count, 3)); d0 /= np.linalg.norm(d0, axis=1, keepdims=True)
-        bend = cm - nr * .25 + (root[:k][i] - root) / (np.maximum(ln, .004)[:, None]) * .35
+        ln = ln * (1 + .16 * _flow(root, seed + 1, .02 * size)[:, 0]) * np.where(un, r.uniform(.40, .68, count), np.clip(r.normal(.95, .13, count), .5, 1.25))
+        lift = np.where(un, r.uniform(.45, 1.0, count), np.clip(r.normal(.50, .13, count), .15, .95)) * (1 - .25 * smooth(.012, .004, ln))
+        d0 = cm + nr * lift[:, None] + r.normal(0, 1, (count, 3)) * np.where(un, .20, .055)[:, None]; d0 /= np.linalg.norm(d0, axis=1, keepdims=True)
         q = np.linspace(0, 1, K)[None, :, None]
-        self.X = root[:, None] - nr[:, None] * .001 + ln[:, None, None] * (d0[:, None] * q + bend[:, None] * .35 * q ** 2)
+        X = root[:, None] - nr[:, None] * .0008 + ln[:, None, None] * (d0[:, None] * q + (cm - nr * (.28 * smooth(.004, .016, ln))[:, None])[:, None] * .30 * q ** 2)
+        X[..., 2] -= .06 * ln[:, None] * q[..., 0] ** 2                                          # weight
+        # guard hairs: tips draw together, first in small tufts, then in broader locks
+        tip = X[:, -1]
+        for per, pull, pw in ((14, .55, 1.5), (260, .60, 1.9)):
+            k = max(1, int((~un).sum() / per)); cen = r.choice(np.where(~un)[0], k, replace=False)
+            i = cen[cKDTree(root[cen]).query(root)[1]]
+            off = (X[i] - X); far = np.linalg.norm(root[i] - root, axis=1) / np.maximum(ln, 1e-4)
+            g = pull * r.uniform(.3, 1.2, count) * np.exp(-(far / .55) ** 2) * np.where(un, .35, 1)
+            X = X + off * (g[:, None] * q[0, :, 0] ** pw)[..., None]
+        wavy = np.where(un, .055, .010)[:, None, None] * ln[:, None, None] * np.sin(q * r.uniform(8, 16, (count, 1, 1)) + r.uniform(0, 6.28, (count, 1, 3))) * q
+        self.X = X + wavy
         self.t, self.b = t, b
-        self.s = Strands(c.o.name + "_fur", count, K, width * np.clip(ln / .02, .7, 1.6), mat, .15, c.o)
+        self.s = Strands(c.o.name + "_fur", count, K, width * np.where(un, .62, 1.0) * np.clip(ln / .02, .95, 1.35), mat, .12, c.o)
         for m, v in c.masks.items():
             self.s.attr(m, mix(v))
-        self.s.attr("rnd", r.uniform(0, 1, count))
+        self.s.attr("rnd", r.uniform(0, 1, count)); self.s.attr("under", un); self.s.attr("patch", .5 + .5 * np.clip(_flow(root, seed + 2, .05 * size)[:, 0], -1, 1))
 
     def pose(self, B):
         R = np.einsum("nk,nkij->nij", self.b, B[0][self.t]); T = np.einsum("nk,nki->ni", self.b, B[1][self.t])
-        self.s.set(np.einsum("nij,nkj->nki", R, self.X) + T[:, None])
+        self.s.set(self.X @ R.transpose(0, 2, 1) + T[:, None])
+
+
+def fur_material(base, layers=(), root=(.10, .070, .045), under=(.17, .100, .048), tips=(.012, .010, .009), ticked=.38, tick="tick", fog=None, tint=None, rough=.34, light=1.0):
+    """Hair as nature makes it: every strand is pale grey at the root, coloured in the middle, and some
+    end in black. base / layers as in coat_material; the `tick` mask says where black tips occur."""
+    m, N = material("fur")
+    q, rnd = N.n("ShaderNodeHairInfo", out="Intercept"), N.attr("rnd")
+    k = N.m("ADD", N.m("MULTIPLY", rnd, .6), N.m("MULTIPLY", N.attr("patch"), .4))
+    k = N.step(.2, .8, k)
+    col = N.mix(k, *base); keep = 1.0
+    for name, lo, hi in layers:
+        # single hairs of one colour reach into the next: no painted edges
+        e = N.m("ADD", N.attr(name), N.m("MULTIPLY", N.m("SUBTRACT", N.m("FRACT", N.m("MULTIPLY", rnd, 37.7)), .5), .55))
+        col = N.mix(N.step(.40, .60, e), col, N.mix(k, lo, hi))
+    col = N.mix(N.m("MULTIPLY", N.step(.45, .10, q), .75), col, N.mix(.5, col, root))
+    col = N.mix(N.m("MULTIPLY", N.attr("under"), .45), col, N.mix(.45, col, under))
+    tk = N.m("MULTIPLY", N.m("LESS_THAN", N.m("FRACT", N.m("MULTIPLY", rnd, 91.3)), ticked), N.m("MULTIPLY", N.step(.62, .80, q), N.attr(tick)))
+    col = N.mix(tk, col, tips)
+    if tint:
+        col = tint(N, col)
+    sh = N.n("ShaderNodeBsdfHairPrincipled", {"Color": col, "Roughness": rough, "Radial Roughness": .42, "Coat": .0, "Random Roughness": .2, "Random": rnd}, parametrization="COLOR")
+    output(N, fog(N, sh) if fog else sh)
+    return m
+
+
+class Whiskers:
+    """spec.WHISKERS() -> list of (bone, root, direction, length) for the left side."""
+
+    def __init__(self, c, col=(.02, .018, .016), width=.00011, K=8):
+        W = [(b, np.asarray(p, float) * [1, s, 1], np.asarray(d, float) * [1, s, 1], l) for b, p, d, l in c.spec.WHISKERS() for s in (1, -1)]
+        q = np.linspace(0, 1, K)[:, None]
+        self.b = [w[0] for w in W]
+        self.X = np.stack([p + l * (d / np.linalg.norm(d) * q + np.array([-.30, 0, -.22]) * q ** 2) for _, p, d, l in W])
+        m, N = material("whisker"); output(N, N.n("ShaderNodeBsdfPrincipled", {"Base Color": (*col, 1), "Roughness": .35}))
+        self.s = Strands(c.o.name + "_whiskers", len(W), K, width, m, .15, c.o)
+
+    def pose(self, G):
+        self.s.set(np.stack([x @ G[b][0].T + G[b][1] for b, x in zip(self.b, self.X)]))
 
 
 # ================================================================== eyes
-def eyeball_material(iris=((.010, .0055, .004), (.060, .030, .017)), size=.60, pupil=.30, shape=1.0, white=((.030, .016, .016), (.085, .050, .048)), fog=None, coat=.6):
+def eyeball_material(iris=((.010, .0055, .004), (.060, .030, .017)), size=.60, pupil=.30, shape=1.0, white=((.030, .016, .016), (.085, .050, .048)), fog=None):
     """iris: dark and light colour; size: iris radius (1 = whole ball); pupil radius;
     shape: 1 round, 3 vertical slit (cat, fox), .35 horizontal bar (goat, horse)."""
     m, N = material("eyeball")
@@ -292,15 +415,27 @@ def eyeball_material(iris=((.010, .0055, .004), (.060, .030, .017)), size=.60, p
     r = N.m("ADD", r, N.m("MULTIPLY", N.m("LESS_THAN", y, 0), 2))
     ang = N.m("ARCTAN2", z, x)
     pol = N.n("ShaderNodeCombineXYZ", {0: N.m("COSINE", ang), 1: N.m("SINE", ang), 2: N.m("MULTIPLY", r, .5)})
-    c = N.mix(N.step(.3, .7, N.noise(pol, 9, 4, .6)), *iris)
+    c = N.mix(N.step(.3, .7, N.noise(pol, 9, 6, .7)), *iris)
+    c = N.mix(N.m("MULTIPLY", N.step(size * .75, size * .25, r), .45), c, tuple(min(1, 1.35 * q) for q in iris[1]))     # paler round the pupil
     c = N.mix(N.step(size * .72, size, r), c, tuple(.25 * q for q in iris[0]))              # dark limbal ring
     c = N.mix(N.step(size, size * 1.12, r), c, N.mix(N.noise(o, 9, 4), *white))
     px = N.m("MULTIPLY", x, max(shape, 1)); pz = N.m("MULTIPLY", z, max(1 / shape, 1))
     pr = N.m("SQRT", N.m("ADD", N.m("MULTIPLY", px, px), N.m("MULTIPLY", pz, pz)))
     pd = N.value("pupil", pupil)
     c = N.mix(N.step(N.m("MULTIPLY", pd, .90), N.m("MULTIPLY", pd, 1.06), pr), (.0006, .0008, .0010), c)
-    sh = N.n("ShaderNodeBsdfPrincipled", {"Base Color": c, "Roughness": .45, "Specular IOR Level": .2, "Coat Weight": N.value("coat", coat), "Coat Roughness": .03, "Coat IOR": 1.38})
+    sh = N.n("ShaderNodeBsdfPrincipled", {"Base Color": c, "Roughness": .5, "Specular IOR Level": .15, "Normal": N.bump(N.noise(pol, 11, 4, .6), .5, .05)})
     output(N, fog(N, sh) if fog else sh)
+    return m
+
+
+def cornea_material():
+    """Clear and wet: lets the iris show in depth and mirrors the sky."""
+    m = bpy.data.materials.get("cornea")
+    if m:
+        return m
+    m, N = material("cornea")
+    f = N.n("ShaderNodeFresnel", {"IOR": 1.38})
+    output(N, N.n("ShaderNodeMixShader", {0: N.m("MULTIPLY", f, 1.15, clamp=True), 1: N.n("ShaderNodeBsdfTransparent"), 2: N.n("ShaderNodeBsdfGlossy", {"Roughness": .015})}))
     return m
 
 
@@ -315,14 +450,22 @@ class Eye:
         x = np.cross(d, (0, 0, 1.0)); x /= np.linalg.norm(x)              # towards the outer / inner corner
         self.M = np.stack([x, d, np.cross(x, d)], 1)                      # columns: ball axes, +Y = gaze
         self.side, self.par = side, c.o
-        bpy.ops.mesh.primitive_uv_sphere_add(radius=1, segments=64, ring_count=40)
-        self.o = bpy.context.object; self.o.data.materials.append(em); self.o.data.shade_smooth(); self.o.parent = c.o
+        k = np.linspace(0, 2 * np.pi, 72, endpoint=False)
+        g = np.concatenate([np.linspace(.002, .30, 14), np.linspace(.30, 1, 46)[1:]]) * np.pi      # angle from the gaze
+
+        def turned(rad, y):
+            return np.stack([rad[:, None] * np.cos(k), np.repeat(y[:, None], 72, 1), rad[:, None] * np.sin(k)], -1).reshape(-1, 3)
+        gi = np.arcsin(min(.98, E.get("iris", .80)))                                             # inside this angle the ball is hollow
+        y = np.where(g < gi, np.cos(gi) - .10 - .10 * (1 - (np.sin(g) / np.sin(gi)) ** 2) * -.8, np.cos(g))
+        self.o = mesh_obj("eye", turned(np.sin(g), y), grid_faces(len(g), 72, True)[:, ::-1], em); self.o.parent = c.o
+        rc = 1.004 + .075 * np.exp(-(g / (gi * .78)) ** 4)                                        # the cornea stands out a little
+        self.co = mesh_obj("cornea", turned(np.sin(g) * rc, np.cos(g) * rc), grid_faces(len(g), 72, True)[:, ::-1], cornea_material()); self.co.parent = c.o
         self.wa, self.ha = np.radians(E.get("open", (46, 34)))
         self.tilt = np.radians(E.get("tilt", 0)) * side
         self.n, self.k = 72, 14
         self.lid = mesh_obj("lid", np.zeros((self.n * self.k, 3)), grid_faces(self.k, self.n, True), skin)
         self.lid.parent = c.o
-        near_ = cKDTree(c.P).query(self.p + d * self.r)[1]
+        near_ = cKDTree(c.P).query(self.p + d * self.r * .6 + self.M[:, 2] * self.r * 1.9)[1]
         rim = np.repeat(1 - smooth(.06, .26, np.linspace(0, 1, self.k)), self.n)
         for m, v in c.masks.items():
             set_attr(self.lid, m, np.full(self.n * self.k, v[near_]))
@@ -332,24 +475,28 @@ class Eye:
         R, t = G[self.bone]
         L = np.asarray(rot(self.look[1], 0, self.look[0]))                # look = (yaw, pitch) of the ball
         T = np.eye(4); T[:3, :3] = R @ self.M @ L * self.r; T[:3, 3] = R @ self.p + t
-        self.o.matrix_local = Matrix(T.tolist())
+        self.o.matrix_local = self.co.matrix_local = Matrix(T.tolist())
         a = np.linspace(0, 2 * np.pi, self.n, endpoint=False); q = np.linspace(0, 1, self.k)[:, None]
         s = np.sin(a)
-        h = self.ha * np.maximum(self.open, .015)
-        mx, mz = self.wa * np.cos(a), h * np.sign(s) * np.abs(s) ** 1.25 - (1 - self.open) * self.ha * .35 * np.abs(s) ** 1.2
+        h = 1.16 * self.ha * np.maximum(self.open, .013)                   # wide open = hidden under the skin
+        mx, mz = 1.12 * self.wa * np.cos(a), h * np.sign(s) * np.abs(s) ** 1.25 - (1 - self.open) * self.ha * .35 * np.abs(s) ** 1.2
         ct, st = np.cos(self.tilt), np.sin(self.tilt)
         mx, mz = mx * ct - mz * st, mx * st + mz * ct
         ox, oz = np.radians(88) * np.cos(a), np.radians(88) * np.sin(a)
         X, Z = mx + (ox - mx) * q, mz + (oz - mz) * q
         g = np.hypot(X, Z) + 1e-9
-        rad = 1.025 + .10 * np.sin(np.clip(q * 3.2, 0, 1) * np.pi / 2) - .10 * smooth(.45, 1, q) + .02 * np.exp(-((q - .42) / .07) ** 2) * (s > .1)
+        rad = 1.03 + .045 * np.sin(np.clip(q * 3.2, 0, 1) * np.pi / 2) - .10 * smooth(.45, 1, q) 
         V = np.stack([np.sin(g) * X / g, np.cos(g), np.sin(g) * Z / g], -1) * rad[..., None] * self.r
         V = V.reshape(-1, 3) @ (R @ self.M).T + R @ self.p + t
         set_verts(self.lid, V)
 
 
 # ================================================================== coat
-def coat_material(base, layers=(), fog=None, tint=None, rough=.55, spec=.25, mottle=.35, scale=6.0, bump=(60, .35, .002), hair=False, rim=(.012, .009, .008), wet=0.0):
+def lerp_(N, k, a, b):
+    return N.m("ADD", a, N.m("MULTIPLY", k, b - a))
+
+
+def coat_material(base, layers=(), fog=None, tint=None, rough=.55, spec=.25, mottle=.35, scale=6.0, bump=(60, .35, .002), hair=False, rim=(.012, .009, .008), wet=0.0, gloss=None):
     """base = (dark, light) linear RGB. layers = [(mask name, dark, light), ...] painted in order.
     Masks come from paint(); `rim` darkens the eyelid margin. hair=True for the Fur strands."""
     m, N = material("coat")
@@ -365,7 +512,9 @@ def coat_material(base, layers=(), fog=None, tint=None, rough=.55, spec=.25, mot
         col = N.mix(N.attr("rim"), col, rim)
     if tint:
         col = tint(N, col)
-    d = {"Base Color": col, "Roughness": rough, "Specular IOR Level": spec, "Coat Weight": wet, "Coat Roughness": .08}
+    if gloss:                                                            # (mask, roughness, specular): moist nose, lips, hooves
+        g = N.attr(gloss[0]); rough, spec = lerp_(N, g, rough, gloss[1]), lerp_(N, g, spec, gloss[2])
+    d = {"Base Color": col, "Roughness": rough, "Specular IOR Level": spec, "Coat Weight": wet if hair else N.m("MAXIMUM", wet, N.m("MULTIPLY", N.attr("rim"), .7)), "Coat Roughness": .08}
     if not hair and bump:
         d["Normal"] = N.bump(N.noise(pos, bump[0], 4, .6), bump[1], bump[2])
     sh = N.n("ShaderNodeBsdfPrincipled", d)
