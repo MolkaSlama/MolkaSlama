@@ -37,6 +37,18 @@ of green islands, and home again beside a manta.
 venv/bin/python orca_reef_film/make_film.py reef.mp4      # about 2 h 20 on 4 cores, 16 GB of memory
 ```
 
+## Third film: under the ice
+
+**Watch:** [`orca_ice_film.mp4`](orca_ice_film.mp4) (30 seconds, code in `orca_ice_film/`)
+
+The orca under the Antarctic pack ice. One unbroken take: a seal at his side, emperor penguins diving in through a
+crack of light, the blue wall of a drowned iceberg, a humpback whale passing below, then up to the one opening.
+He leaps alone in front of icebergs and penguins in the low sun, and goes home under the ice. The music is a winter waltz.
+
+```bash
+venv/bin/python orca_ice_film/make_film.py ice.mp4      # several hours on 4 cores; stop and restart as you like
+```
+
 ## Make one with another animal
 
 This repository contains a Claude Code skill, [`animal-film`](.claude/skills/animal-film/SKILL.md). Open the

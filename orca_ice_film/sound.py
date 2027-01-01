@@ -1,11 +1,11 @@
-"""The soundtrack of the reef film: turtle, mantas, whale shark, a leap into the air and home again.
+"""The soundtrack of the ice film: a seal, penguins, groaning ice, a whale, a leap into the cold air and home again.
 usage: python sound.py            -> build/soundtrack.wav (48 kHz stereo)"""
 from synth import *
 from synth import rng
 import score
 
-MANTA, SHARK = T0["swim"] + 6.3, T0["swim"] + 12.6         # the manta passes overhead; the whale shark is near
-KELP = T0["swim"] + 7.6                          # down between the corals
+WHALE = T0["swim"] + 11.6                                  # the whale is below us
+DIVES = [T0["swim"] + 2.35 + .27 * i for i in range(6)] + [T0["swim"] + 3.3 + .33 * i for i in range(7)]      # the penguins break the surface
 DIVE, RISE = T0["swim"] + 11.2, T0["breach"] - 44 / FPS
 SWIM = .55                                                 # tail beats per second
 
@@ -44,29 +44,33 @@ def compose():
     B = orca_call([(0, 360), (.25, 560), (.7, 500), (.86, 900), (1, 420)], 1.35, harm=22, pulse=42, bright=.8)
     W = orca_call([(0, 900), (.4, 1500), (.65, 1300), (1, 2100)], .9, harm=5, bright=1.2)
     H = orca_call([(0, 520), (.35, 700), (.7, 640), (1, 470)], 1.7, harm=4, bright=.6, vib=3.5)        # long, low and calm: he is home
-    # he is alone: a few soft calls into the blue, a low calm one at the end
-    for x, at, g, p in ((M, .55, .15, .1), (W, 5.2, .16, .0), (C, MANTA - 1.5, .13, .15), (W, SHARK - .9, .18, -.1), (M, SHARK + 1.2, .13, .0), (H, pl + 1.7, .15, -.3)):
+    # he is alone: a few soft calls that echo under the ice
+    for x, at, g, p in ((M, .55, .13, .1), (W, 9.9, .12, .1), (C, WHALE + 2.0, .12, .0), (H, pl + 1.9, .15, -.3)):
         dry.add(x, at, g, p)
-    # --- great wings: slow beats that press the water down on us
-    for k_, (at, g, p) in enumerate(((MANTA - 1.7, .10, .1), (MANTA - .15, .34, .0), (MANTA + 1.5, .12, -.3), (pl + 1.0, .20, .45), (pl + 2.5, .20, .4))):
-        dry.add(whoosh(1.7, 60, 420, .5), at - .8, g, p)
-    u_ = tt(5.2)                                                          # the giant: felt more than heard
-    dry.add(np.sin(2 * np.pi * 41 * u_ + 1.6 * np.sin(2 * np.pi * .7 * u_)) * np.sin(np.pi * u_ / 5.2) ** 2, SHARK - 2.8, .20)
-    # --- the reef: something brushing past, blades brushing past, and the crackle of thousands of tiny shrimps
-    fo = seg(t, [(0, 0), (T0["swim"] + 1, .55), (KELP, .8), (KELP + 2.5, 1), (DIVE + 1.5, .5), (RISE + .6, .2), (br - .1, 0), (pl + .4, 0), (pl + 1.2, .8), (DUR, .1)])
-    ck = np.zeros(N)
-    for _ in range(900):
-        i = int(rng.uniform(T0["swim"], DUR - .1) * SR); L = min(90, N - i)
-        ck[i:i + L] += rng.normal(size=L) * np.exp(-np.arange(L) / 14) * rng.uniform(.1, 1) ** 2 * fo[i]
-    dry.add(filt(ck, "highpass", 2200), 0, .10, np.sin(t * 2.3) * .6)
-    for i, at in enumerate((KELP + .3, KELP + 1.0, KELP + 1.9, KELP + 2.6, KELP + 3.5, DIVE + .5, DIVE + 1.7, DIVE + 3.1, RISE + .3, RISE + .9)):
-        d = rng.uniform(.6, 1.0); k = np.linspace(0, 1, int(d * SR))
-        br_ = sweep_filter(noise(d, .15), 700, 2600, 1.0)[:len(k)]; k = k[:len(br_)]
-        br_ = br_ / np.abs(br_).max() * np.sin(np.pi * k ** .7) ** 2 * (.65 + .35 * np.sin(2 * np.pi * rng.uniform(9, 14) * k * d + i))
-        dry.add(br_, at, .15 * rng.uniform(.7, 1.1), .7 * (-1) ** i)
-    # --- echolocation: slow clicks into the haze, closer among the stalks, the family above him
-    for at, r0, r1, g, p in ((KELP + .2, 12, 40, .085, .1), (KELP + 2.2, 18, 60, .070, .0), (DIVE + 1.4, 14, 50, .055, -.55), (DIVE + 2.9, 12, 60, .05, .4)):
-        dry.add(filt(clicks(.75, r0, r1), "lowpass", 6500), at, g, p)
+    # --- the seal: a long falling trill, like a signal from space
+    d = 2.3; u_ = tt(d); k_ = u_ / d
+    f_ = 2600 * (.16 ** k_) * (1 + .10 * np.sign(np.sin(2 * np.pi * np.cumsum(13 - 8 * k_) / SR)) * (1 - .4 * k_)); f_ = np.convolve(f_, np.ones(240) / 240, "same")
+    dry.add(np.sin(2 * np.pi * np.cumsum(f_) / SR) * np.minimum(1, u_ / .2) * (1 - k_) ** .6, T0["swim"] + .55, .075, -.55)
+    # --- penguins: each one plops in and fizzes past
+    for i, at in enumerate(DIVES):
+        p_ = .7 * np.sin(i * 2.1)
+        dry.add(filt(splash(.8, .5), "lowpass", 1600), at, .15, p_ * .5); dry.add(bubbles(1.3, 150, 500, 3200), at + .05, .085)
+        if i < 6:
+            dry.add(whoosh(.9, 260, 1700, .5), at + 1.15, .17, np.linspace(p_ * .3, p_, len(whoosh(.9, 260, 1700, .5))))
+    for i in range(9):                                                     # and as they swim round us
+        dry.add(whoosh(.7, 300, 1300, .5), T0["swim"] + 6.2 + .62 * i, .055 * rng.uniform(.7, 1.1), .8 * np.sin(i * 1.9))
+        dry.add(whoosh(.7, 300, 1300, .5), pl + 1.0 + .42 * i, .050, .8 * np.sin(i * 2.3))
+    # --- the ice itself: groans, and cracks that ring away like a whip
+    for at, f0, d, g, p in ((1.2, 95, 2.2, .13, -.4), (T0["swim"] + 7.6, 70, 2.8, .20, -.6), (T0["swim"] + 10.0, 120, 1.6, .10, -.7), (pl + 2.2, 85, 2.2, .12, .3)):
+        u_ = tt(d); k_ = u_ / d; f_ = f0 * (1 + .25 * np.sin(k_ * 5 + f0)); ph = 2 * np.pi * np.cumsum(f_) / SR
+        st_ = sum(np.sin(ph * h + 2.2 * np.sin(ph * .251)) / h for h in (1, 2, 3, 5)) * (.6 + .4 * np.sin(2 * np.pi * 7.3 * u_ + 2 * np.sin(9 * u_)))
+        dry.add(st_ * np.sin(np.pi * k_) ** 1.5 * .5, at, g, p)
+    for at, g, p in ((3.1, .05, .5), (T0["swim"] + 1.9, .045, .7), (T0["swim"] + 6.9, .075, -.7), (T0["swim"] + 8.7, .060, -.5), (T0["swim"] + 9.3, .045, -.8), (pl + 3.1, .045, .5)):
+        u_ = tt(.9); f_ = 350 + 5200 * np.exp(-u_ * 17)
+        dry.add((np.sin(2 * np.pi * np.cumsum(f_) / SR) * np.exp(-u_ * 7) + .5 * filt(rng.normal(size=len(u_)), "highpass", 2500) * np.exp(-u_ * 160)) * np.minimum(1, u_ / .001), at, g, p)
+    # --- the whale sings, very low, and we feel it
+    for pts, d, at, g in (([(0, 82), (.3, 130), (.6, 118), (1, 64)], 2.6, WHALE - 2.0, .20), ([(0, 150), (.4, 240), (.7, 330), (1, 210)], 1.7, WHALE + .55, .13)):
+        dry.add(orca_call(pts, d, harm=10, bright=.7, vib=3), at, g, -.1)
     # --- the rise
     dry.add(whoosh(2.1, 110, 2600, .90), br - 1.98, .72)
     dry.add(bubbles(1.9, 170), rise, .24)
@@ -88,9 +92,12 @@ def compose():
         L = int(.010 * SR)
         s = np.sin(2 * np.pi * rng.uniform(1800, 7000) * np.arange(L) / SR) * np.exp(-np.arange(L) / (.0024 * SR))
         air.add(s, br + .3 + rng.uniform(0, 1) ** 2.2 * 2.6, .05 * rng.uniform(.2, 1), rng.uniform(-1, 1))
-    # gulls
-    for at, g, p, f in ((.75, .070, -.5, 1.0), (1.12, .062, -.45, 1.02), (1.46, .050, -.40, .98), (1.95, .075, .10, 1.10), (2.25, .060, .15, 1.08), (2.75, .055, .6, 1.12), (3.05, .040, .6, 1.1)):
-        air.add(orca_call([(0, 900 * f), (.22, 1500 * f), (.6, 1250 * f), (1, 820 * f)], .30, harm=9, bright=1.4, vib=11), br + at, g, p)
+    # the penguins trumpet, near and far, and two of them land on the ice
+    for at, f, d, g, p in ((.70, 430, .55, .085, .45), (1.22, 510, .42, .055, .6), (1.75, 390, .62, .075, .2), (2.40, 470, .50, .060, .5), (2.85, 420, .60, .050, -.3), (1.0, 560, .35, .030, -.6)):
+        u_ = tt(d); b_ = orca_call([(0, f), (.3, f * 1.16), (1, f * .86)], d, harm=16, bright=1.5, vib=0)
+        air.add(b_[:len(u_)] * (.45 + .55 * np.sign(np.sin(2 * np.pi * 15 * u_[:len(b_)] + f)) * .8) ** 2, br + at, g, p)
+    for at in (1.05 + .70, 1.75 + .70):
+        q_ = tt(.7); sl_ = filt(rng.normal(size=len(q_)), "bandpass", [700, 5200]) * np.exp(-q_ * 5); air.add(sl_ / np.abs(sl_).max(), br + at, .10, .1)
     # --- PLUNGE: slam shut into the muffled world
     st = tt(3.2)
     slam = np.sin(2 * np.pi * (30 * st + 48 * (1 - np.exp(-st * 7)) / 7)) * np.exp(-st * 1.9) * np.minimum(1, st / .004)
@@ -110,7 +117,7 @@ def compose():
     am = np.stack([filt(a[:, c], "lowpass", 420) for c in (0, 1)], 1)
     a = a * ag + am * (1 - ag) * .5 * (t > br - .1)[:, None]
     m = reverb(music.b, 3.0, 5000, .02, .45)[:N]
-    mg = seg(t, [(0, .80), (4.3, .62), (13.8, .72), (18.6, .72), (br - .1, .90), (br, 1.10), (pl - .1, 1.05), (pl + .1, .90), (pl + 2.5, 1.2), (DUR, 1.5)])[:, None]
+    mg = seg(t, [(0, 1.0), (4.3, .95), (5.6, 1.25), (12.5, 1.25), (14.5, 1.05), (18.6, .82), (br - .1, .90), (br, 1.10), (pl - .1, 1.05), (pl + .1, .90), (pl + 2.5, 1.2), (DUR, 1.5)])[:, None]
     if os.environ.get("STEMS"):
         q = lambda v: np.round([v[i * SR:(i + 1) * SR].std() for i in range(int(DUR))], 3).tolist()
         print("effects", q(sea.b + wet + a)); print("music  ", q(m * mg))
