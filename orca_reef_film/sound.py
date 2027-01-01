@@ -2,6 +2,7 @@
 usage: python sound.py            -> build/soundtrack.wav (48 kHz stereo)"""
 from synth import *
 from synth import rng
+import score
 
 MANTA, SHARK = T0["swim"] + 6.3, T0["swim"] + 12.6         # the manta passes overhead; the whale shark is near
 KELP = T0["swim"] + 7.6                          # down between the corals
@@ -42,8 +43,9 @@ def compose():
     C = orca_call([(0, 1500), (.3, 2150), (.6, 1750), (1, 2700)], .62, harm=7, bright=1.5, vib=8)
     B = orca_call([(0, 360), (.25, 560), (.7, 500), (.86, 900), (1, 420)], 1.35, harm=22, pulse=42, bright=.8)
     W = orca_call([(0, 900), (.4, 1500), (.65, 1300), (1, 2100)], .9, harm=5, bright=1.2)
-    # he is alone: a few soft calls into the blue, one full of joy at the end
-    for x, at, g, p in ((M, .55, .15, .1), (W, 5.2, .16, .0), (C, MANTA - 1.5, .13, .15), (W, SHARK - .9, .18, -.1), (M, SHARK + 1.2, .13, .0), (W, pl + 1.5, .24, .0), (C, pl + 2.6, .20, .15)):
+    H = orca_call([(0, 520), (.35, 700), (.7, 640), (1, 470)], 1.7, harm=4, bright=.6, vib=3.5)        # long, low and calm: he is home
+    # he is alone: a few soft calls into the blue, a low calm one at the end
+    for x, at, g, p in ((M, .55, .15, .1), (W, 5.2, .16, .0), (C, MANTA - 1.5, .13, .15), (W, SHARK - .9, .18, -.1), (M, SHARK + 1.2, .13, .0), (H, pl + 1.7, .15, -.3)):
         dry.add(x, at, g, p)
     # --- great wings: slow beats that press the water down on us
     for k_, (at, g, p) in enumerate(((MANTA - 1.7, .10, .1), (MANTA - .15, .34, .0), (MANTA + 1.5, .12, -.3), (pl + 1.0, .20, .45), (pl + 2.5, .20, .4))):
@@ -95,32 +97,8 @@ def compose():
     dry.add(slam, pl - .04, .95)
     dry.add(filt(splash(2.2, 0), "lowpass", 900), pl - .04, .75)
     dry.add(bubbles(2.6, 230, 180, 1900), pl, .52)
-    # --- music, five semitones above the first film: G minor -> G major at the breach
-    UP = 5
-    ch = [((38, 50, 57), 0, 5.4, 2.0, 1.8, .22, 420), ((38, 50, 57, 62, 64, 69), 4.2, 4.6, 1.6, 1.6, .30, 800),
-          ((34, 46, 53, 62, 65, 69), 8.0, 4.2, 1.2, 1.4, .30, 850), ((43, 50, 58, 62, 67), 11.4, 3.6, 1.0, 1.4, .27, 900),
-          ((26, 38, 45, 52), 14.0, 5.4, 1.2, 1.2, .26, 350), ((74, 81, 88), 14.6, 4.6, 2.2, 1.6, .055, 2500),
-          ((33, 45, 57, 61, 64, 69), rise - .2, 2.15, 1.9, .10, .34, 1300)]
-    for notes, at, d, a, r_, g, br_ in ch:
-        music.add(pad([NOTE(n + UP - 12 * (n > 70)) for n in notes], d, a, r_, br_, int(at * 10)), at, g)
-    music.add(pad([NOTE(n + UP - 12 * (n > 70)) for n in (26, 38, 50, 57, 62, 66, 69, 74, 78)], 2.6, .04, 1.3, 2300, 5), br, .50)
-    music.add(pad([NOTE(n + UP - 12 * (n > 70)) for n in (31, 43, 50, 59, 62, 67, 71, 78)], 2.4, .5, .5, 2100, 6), br + 1.75, .46)
-    music.add(pad([NOTE(n + UP - 12 * (n > 70)) for n in (26, 38, 50, 57, 62, 66, 69)], 6.0, .10, 4.0, 900, 7), pl - .05, .34)
-    # bell-like piano motif
-    def bell(n, d=3.0):
-        u = tt(d); f = NOTE(n + UP)
-        return sum(np.sin(2 * np.pi * f * h * (1 + .0004 * h * h) * u) * np.exp(-u * (1.1 + .8 * h)) * a for h, a in ((1, 1), (2, .45), (3, .18), (4, .10), (5.4, .05))) * np.minimum(1, u / .004)
-    for n, at, g in ((69, 4.6, .12), (74, 5.4, .11), (77, 6.4, .12), (81, 8.2, .13), (79, 9.4, .11), (77, 10.6, .15), (74, 11.9, .11), (70, 13.1, .11), (69, 14.4, .12), (65, 15.9, .12), (62, 17.2, .11),
-                     (81, br + .05, .15), (78, br + .75, .13), (86, br + 1.5, .14), (83, br + 2.2, .12), (79, br + 2.85, .11),
-                     (74, pl + .75, .13), (78, pl + 1.5, .12), (81, pl + 2.4, .12), (78, pl + 3.3, .10), (74, pl + 4.1, .10)):
-        music.add(bell(n), at, g, .25 * np.sin(n))
-    # deep drum hits
-    def drum(f=46):
-        u = tt(1.6)
-        return np.sin(2 * np.pi * (f * u + 55 * (1 - np.exp(-u * 22)) / 22)) * np.exp(-u * 3.8) + .12 * filt(noise(1.6, .5), "lowpass", 700) * np.exp(-u * 16)
-    for at, g in ((KELP, .40), (KELP + 1.6, .28), (KELP + 3.2, .32), (DIVE + .2, .34),
-                  (rise, .4), (rise + .5, .42), (rise + 1.0, .46), (rise + 1.33, .5), (rise + 1.58, .55), (br, 1.0), (br + 1.75, .55)):
-        music.add(drum(), at, g * .62)
+    # --- music: see score.py
+    music.b += score.music(br, pl)
     # --- spaces: the sea is a huge dark hall, the air is open
     w = reverb(dry.b, 3.4, 3800, .03, .55)[:N]
     lp = np.stack([filt(w[:, c], "lowpass", 7500) for c in (0, 1)], 1)
@@ -132,7 +110,11 @@ def compose():
     am = np.stack([filt(a[:, c], "lowpass", 420) for c in (0, 1)], 1)
     a = a * ag + am * (1 - ag) * .5 * (t > br - .1)[:, None]
     m = reverb(music.b, 3.0, 5000, .02, .45)[:N]
-    out = sea.b + wet + a + m * seg(t, [(0, .42), (4.3, .50), (13.8, .55), (14.3, .38), (18.6, .42), (br - .1, .85), (br, 1.05), (pl - .1, .95), (pl + .1, .62), (DUR, .5)])[:, None]
+    mg = seg(t, [(0, .80), (4.3, .62), (13.8, .72), (18.6, .72), (br - .1, .90), (br, 1.10), (pl - .1, 1.05), (pl + .1, .90), (pl + 2.5, 1.2), (DUR, 1.5)])[:, None]
+    if os.environ.get("STEMS"):
+        q = lambda v: np.round([v[i * SR:(i + 1) * SR].std() for i in range(int(DUR))], 3).tolist()
+        print("effects", q(sea.b + wet + a)); print("music  ", q(m * mg))
+    out = sea.b + wet + a + m * mg
     out = np.stack([filt(out[:, c], "highpass", 24) for c in (0, 1)], 1)
     # duck a breath of silence right before the surface breaks
     out *= seg(t, [(0, 1), (br - .16, 1), (br - .07, .12), (br - .03, .12), (br, 1), (DUR, 1)])[:, None]
@@ -144,8 +126,8 @@ def compose():
     out *= .95 / np.percentile(np.abs(out), 99.9)
     out = np.tanh(out * 1.05)
     out /= np.abs(out).max()
-    out *= (smooth(0, .35, t) * (1 - smooth(DUR - 1.4, DUR - .03, t)))[:, None]
-    return out * .89                                       # -1 dBFS ceiling
+    out *= (smooth(0, .35, t) * (1 - smooth(DUR - 1.0, DUR - .03, t)))[:, None]
+    return out * .82
 
 
 if __name__ == "__main__":
