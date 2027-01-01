@@ -46,6 +46,13 @@ def look(F, x, y, fill, order=1):
 
 
 @lru_cache(1)
+def shore():
+    """Distance to the edge of the ice without the steps of the grid: positive under the ice, negative over open water."""
+    op = maps()[1]; d = distance_transform_edt(~op) - distance_transform_edt(op)
+    return (gaussian_filter(np.clip(d * Q, -3, 9), 1.6)).astype(np.float32)
+
+
+@lru_cache(1)
 def _soft():
     return gaussian_filter(maps()[1].astype(np.float32), 2.0)
 
@@ -59,7 +66,7 @@ def underside(x, y):
     """Depth of the ice at a place (negative = below the sea level), and how thin it is 0..1."""
     A, B, C = fbm(1024, 2.6, 71), fbm(1024, 3.0, 72), gaussian_filter(fbm(1024, 2.2, 73), 1.2, mode="wrap")
     s = lambda F, q, o: map_coordinates(F, [(x * q + o) % 1024, (y * q + 2 * o) % 1024], order=1, mode="wrap")
-    d = look(maps()[0].astype(np.float32), x, y, 9.0)
+    d = look(shore(), x, y, 9.0) + .035 * s(C, 60, 30)
     rough = s(A, 12, 50) * .16 + s(C, 42, 9) * .050
     keel = np.clip(1 - np.abs(s(B, 7.5, 200)) * 2.3, 0, 1) ** 2.2                       # broken ice pushed down where floes collided
     blocks = np.round(s(C, 26, 400) * 2.2) / 2.2
@@ -67,7 +74,7 @@ def underside(x, y):
     z = -(.95 + .24 * dome + rough + keel * (1.05 + .30 * blocks) * smooth(.3, 2.5, d))
     edge = smooth(.02, .55, d + .10 * s(C, 50, 20))
     thin = np.clip(np.exp(-d / .9) + .35 * smooth(.3, 1.4, dome) + .20 * s(A, 20, 90) - .55 * keel, 0, 1)
-    return np.where(d <= 0, .6, lerp(.25, z, edge)), thin
+    return np.where(d <= 0, .25 + np.minimum(-d, .1) * 2, lerp(.25, z, edge)), thin
 
 
 def _axis(a, b, c0, c1, fine, grow):
@@ -104,8 +111,13 @@ def ice_material(fog, tint, name="ice_below"):
 def ceiling(fog, tint, ys=(-16, 50), fine=.085):
     """The sheet over our heads, with open leads, pressure ridges and hanging stalks of ice."""
     x, y = _axis(-260, 260, -9, 9, fine, 1.035), _axis(-240, 300, ys[0], ys[1], fine * 1.15, 1.04)
-    X, Y = np.meshgrid(x, y, indexing="ij"); z, thin = underside(X.ravel(), Y.ravel())
-    F = grid_faces(len(x), len(y)); F = F[(z[F] < .12).any(1)][:, ::-1]
+    X, Y = np.meshgrid(x, y, indexing="ij")
+    px, py = X.ravel(), Y.ravel(); S = shore(); d = look(S, px, py, 9.0)
+    F = grid_faces(len(x), len(y)); F = F[(d[F] > -.02).any(1)][:, ::-1]
+    for _ in range(3):                                                       # the last row of points slides back onto the edge itself: a clean line, no steps
+        d = look(S, px, py, 9.0); e = .05; gx, gy = (look(S, px + e, py, 9.0) - look(S, px - e, py, 9.0)) / (2 * e), (look(S, px, py + e, 9.0) - look(S, px, py - e, 9.0)) / (2 * e)
+        k = np.where(d < -.02, np.clip(-.02 - d, 0, .2), 0) / np.maximum(np.hypot(gx, gy), .5); px, py = px + k * gx, py + k * gy
+    X, Y = px.reshape(X.shape), py.reshape(Y.shape); z, thin = underside(px, py)
     inside = (X.ravel() < face(Y.ravel()) - 1.0) & (Y.ravel() > 18) & (Y.ravel() < 70); F = F[~inside[F].all(1)]      # the iceberg stands there
     mat = ice_material(fog, tint); o = mesh_obj("ceiling", np.stack([X.ravel(), Y.ravel(), z], 1), F, mat); set_attr(o, "thin", thin)
     r = np.random.default_rng(6); V, G, T, off = [], [], [], 0
@@ -158,7 +170,7 @@ def snow_material(haze, k=.00006, name="snow_top", dist=.055):
 
 def _cols(haze, k):
     m, N = material("berg_top"); p = N.n("ShaderNodeNewGeometry", out="Position"); z = N.xyz(p)[2]; nz = N.xyz(N.n("ShaderNodeNewGeometry", out="True Normal"))[2]
-    a, b = N.noise(N.v("MULTIPLY", p, (1, 1, .10)), .16, 7, .66), N.noise(p, .55, 6, .65); lay = N.noise(N.v("MULTIPLY", p, (.04, .04, 1)), .55, 4, .6)
+    a, b = N.noise(N.v("MULTIPLY", p, (1, 1, .30)), .13, 7, .66), N.noise(p, .55, 6, .65); lay = N.noise(N.v("MULTIPLY", p, (.04, .04, 1)), .55, 4, .6)
     wall = N.mix(N.step(.35, .70, a), (.34, .58, .74), (.66, .80, .88)); wall = N.mix(N.m("MULTIPLY", N.step(.56, .64, lay), .35), wall, (.24, .50, .70))
     crack = N.step(.022, .004, N.m("ABSOLUTE", N.m("SUBTRACT", N.noise(N.v("MULTIPLY", p, (1, 1, .22)), .085, 3, .5), .5))); wall = N.mix(N.m("MULTIPLY", crack, .7), wall, (.12, .42, .70))
     wall = N.mix(N.step(5, .5, N.m("ADD", z, N.m("MULTIPLY", b, 3))), wall, (.06, .32, .44))
@@ -172,13 +184,13 @@ def table_berg(haze, cx, cy, W, D, H, seed, turn=0.0, k=.00006):
     A, B = fbm(1024, 2.6, seed), fbm(1024, 2.0, seed + 1); nu, nv = 900, 70
     u = np.linspace(0, 2 * np.pi, nu, endpoint=False); c, s_ = np.cos(u), np.sin(u); e = (np.abs(c) ** 5 + np.abs(s_) ** 5) ** -.2
     f = lambda F, q, o, v=0: map_coordinates(F, [(c * q + 300 + o) % 1024, (s_ * q + 500 + v) % 1024], order=1, mode="wrap")
-    R = e * (1 + .10 * f(A, 60, 0) + .013 * np.round(f(B, 130, 70) * 1.6) + .012 * f(B, 210, 20)); rows = []
+    R = e * (1 + .10 * f(A, 60, 0) + .013 * np.round(f(B, 60, 70) * 1.6) + .004 * f(B, 210, 20)); rows = []
     for v in np.linspace(0, 1, nv):
-        z = -3 + (H + 3) * v; w = (1 + .012 * f(B, 190, 9, v * 22) + .005 * f(B, 420, 90, v * 60)) * (1 - .035 * np.exp(-((z - .6) / 1.6) ** 2)) * (1 - .02 * v)
-        rows.append(np.stack([c * R * w * W / 2, s_ * R * w * D / 2, np.full(nu, z) + (v > .98) * .025 * H * f(A, 90, 30)], 1))
+        z = -3 + (H + 3) * v; w = (1 + .010 * f(B, 120, 9, v * 46) + .004 * f(B, 300, 90, v * 110)) * (1 - .035 * np.exp(-((z - .6) / 1.6) ** 2)) * (1 - .02 * v)
+        rows.append(np.stack([c * R * w * W / 2, s_ * R * w * D / 2, np.full(nu, z) + (v > .98) * .012 * H * f(A, 22, 30)], 1))
     for q in (.985, .95, .8, .5, .2, .01):
         x, y = c * R * q * W / 2, s_ * R * q * D / 2
-        rows.append(np.stack([x, y, H * (1 + .03 * np.sin(x / W * 5 + seed) * np.cos(y / D * 4)) + .025 * H * f(A, 90 * q, 30) + .6 * (1 - q)], 1))
+        rows.append(np.stack([x, y, H * (1 + .03 * np.sin(x / W * 5 + seed) * np.cos(y / D * 4)) + (.012 * H * f(A, 22 * q, 30)) + .6 * (1 - q)], 1))
     V = np.concatenate(rows); ct, st = np.cos(turn), np.sin(turn)
     V = np.stack([cx + V[:, 0] * ct - V[:, 1] * st, cy + V[:, 0] * st + V[:, 1] * ct, V[:, 2]], 1)
     o = mesh_obj("table", V, grid_faces(len(rows), nu, True)[:, ::-1], bpy.data.materials.get("berg_top") or _cols(haze, k)); return o
@@ -201,7 +213,7 @@ def top(x, y):
         return float(top(np.array([x]), np.array([y]))[0])
     x, y = np.asarray(x, float), np.asarray(y, float); A, B, C = fbm(1024, 2.5, 91), fbm(1024, 2.9, 92), fbm(1024, 2.0, 93)
     s = lambda F, q, o: map_coordinates(F, [(x * q + o) % 1024, (y * q + 2 * o) % 1024], order=1, mode="wrap"); r = np.hypot(x - HOLE[0], y - HOLE[1])
-    d = look(maps()[0].astype(np.float32), x, y, 9.0)
+    d = look(shore(), x, y, 9.0)
     far = s(B, 1.1, 33) * 5 + 4.4 + 9 * smooth(60, 25, r)                                               # further out, leads from a second map
     d = np.minimum(d, np.maximum(far, -.01))
     ridge = np.clip(1 - np.abs(s(B, 2.6, 500)) * 3.2, 0, 1) ** 1.6 * (.55 + .20 * np.round(s(C, 31, 7) * 1.6) + .12 * s(C, 90, 60)) * smooth(9, 24, r) * (1 + 1.2 * smooth(40, 200, r))
