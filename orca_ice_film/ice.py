@@ -122,11 +122,12 @@ def ceiling(fog, tint, ys=(-16, 50), fine=.085):
 
 def berg(fog, tint):
     """The drowned wall of the iceberg: melt cups, long flutes, clear blue veins, daylight fading with depth."""
-    y = _axis(-90, 90, 15, 52, .13, 1.06); z = -_axis(-1.2, 48, -1.0, 12, .12, 1.05)
+    y = _axis(-90, 90, 15, 52, .10, 1.06); z = -_axis(-1.2, 48, -1.0, 12, .12, 1.05)
     Y, Z = np.meshgrid(y, z, indexing="ij"); A, B = fbm(1024, 2.7, 81), fbm(1024, 2.3, 82)
     s = lambda F, qy, qz, o: map_coordinates(F, [(Y * qy + o) % 1024, (Z * qz + o) % 1024], order=1, mode="wrap")
     flute = np.abs(s(B, 11, 1.6, 90)) ** .7
-    X = face(Y) + 1.1 * s(A, 5, 6, 10) + .30 * s(A, 24, 20, 70) - .42 * flute + .05 * s(B, 60, 50, 30)
+    q = 1 / np.sqrt(1 + (1.3 * np.gradient(face(y), y)[:, None]) ** 2)                                        # where the wall turns away, sideways bumps would become spikes
+    X = face(Y) + 1.1 * s(A, 5, 6, 10) + q * (.30 * s(A, 24, 20, 70) - .42 * flute + .05 * s(B, 60, 50, 30))
     X += 1.3 * np.exp(-((Z + 3.4) / 1.9) ** 2) - .9 * np.exp(-((Z + .3) / .55) ** 2) - .030 * np.maximum(-Z - 5, 0) ** 1.35            # a foot of ice under the waterline, undercut at it
     m, N = material("berg"); p = N.n("ShaderNodeNewGeometry", out="Position"); px, py, pz = N.xyz(p)
     n1, n2, n3 = N.noise(p, .35, 7, .6), N.noise(p, 2.4, 6, .65), N.noise(p, 14, 4, .6)

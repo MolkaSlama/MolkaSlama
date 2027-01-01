@@ -123,6 +123,31 @@ def swimmer(name, spec, fog, tint, path, n, rate=None, roll=lambda t: 0.0, lod=0
     return c
 
 
+def apart(ways, fixed, T, gap=1.12):
+    """Nudge the ways of a group so that nobody swims through anybody: fixed = [(way, distance to keep)]."""
+    from scipy.ndimage import gaussian_filter1d
+    t = np.arange(-1, T + 2, .08); Q = np.array([[w(u) for u in t] for w in ways]); F = [(np.array([w(u) for u in t]), g) for w, g in fixed]; D = np.zeros_like(Q); g_ = np.random.default_rng(1).normal(size=(len(ways), 1, 3)) * .02
+    for _ in range(400):
+        X = Q + D + g_; push = np.zeros_like(Q)
+        for i in range(len(X)):
+            for j in range(len(X)):
+                if i != j:
+                    v = X[i] - X[j]; d = np.linalg.norm(v, axis=1, keepdims=True); push[i] += v / d * np.clip(gap * 1.06 - d, 0, None) * .5
+            for W, g in F:
+                v = X[i] - W; d = np.linalg.norm(v, axis=1, keepdims=True); push[i] += v / d * np.clip(g * 1.06 - d, 0, None)
+        if not push.any():
+            break
+        D += gaussian_filter1d(push * [1, 1, .7], 4, axis=1) * 1.2
+    f = [CubicSpline(t, q) for q in Q + D]; return [lambda u, s=s: s(u) for s in f]
+
+
+def curious(c, k):
+    """A seal that turns its head to look at him, k(t) = how much."""
+    def go(t):
+        tr, mv, _ = seal.gait(t, .5); tr["neck"] = (0, -.04, tr["neck"][2] - .46 * k(t)); tr["head"] = (0, tr["head"][1], tr["head"][2] - .62 * k(t)); c.pose(tr, mv)
+    return go
+
+
 class Trail:
     """Strings of fine bubbles shed by fast swimmers: each is born on the way and then stays behind and rises."""
 
@@ -161,7 +186,7 @@ def swim(n):
     zq = PchipInterpolator([-1, 0, 4.0, 6.6, 9.4, 11.2, 12.6, 13.7, 14.8, T, T + 2], [-4.6, -4.6, -4.9, -5.6, -6.6, -6.9, -6.7, -6.0, -4.3, -.35, 6])
     xq = PchipInterpolator([-1, 0, 3, 5.5, 8.5, 11, 13, T, T + 2], [.9, .9, .5, .2, -.9, -.5, .1, ice.HOLE[0], ice.HOLE[0]])
     tilt = PchipInterpolator([-1, 0, 2.2, 3.6, 5.0, 6.2, 7.4, 9.2, 10.6, 11.8, 12.9, 14.4, T + 1], [.06, .06, .10, .30, .46, .34, .08, -.02, -.34, -.60, -.44, .72, .98])
-    turn = PchipInterpolator([-1, 0, 1.4, 2.6, 4.0, 5.6, 7.2, 8.8, 10.2, 11.6, 12.8, 14.2, T + 1], [-.46, -.46, -.56, -.50, .06, .02, -.36, -.46, -.06, .14, .0, .02, 0])
+    turn = PchipInterpolator([-1, 0, 1.4, 2.6, 4.0, 5.6, 7.2, 8.8, 10.2, 11.6, 12.8, 14.2, T + 1], [-.58, -.60, -.70, -.62, .0, .02, -.36, -.46, -.06, .14, .0, .02, 0])
     lean = PchipInterpolator([-1, 0, 3.2, 5.0, 6.8, 8.6, 10.2, 11.8, 13.2, 15.0, T + 1], [-.05, -.05, -.10, .05, -.10, -.14, .06, .10, -.06, 0, 0])
     path = lambda t: np.array([float(xq(t)), Y(t), float(zq(t))])
 
@@ -173,20 +198,23 @@ def swim(n):
     c = camera(cam, n, 19)
     # ---- company
     P0 = path(0); r = np.random.default_rng(12)
-    se = through([(-1, P0[0] - 2.6, P0[1] + 3.5, -3.9), (1, P0[0] - 2.7, P0[1] + 6.2, -3.7), (3, P0[0] - 3.3, P0[1] + 9.0, -4.2), (5, P0[0] - 5.2, P0[1] + 11.4, -5.6), (7, P0[0] - 8.5, P0[1] + 12.5, -7.4)])
-    pal = [swimmer("seal", seal, fog, tint, se, n, rate=.50, roll=lambda t: .55 * np.sin(.55 * t + .2))]
+    x0, y0 = P0[0] - .9, P0[1]
+    se = through([(-1, x0 - 4.6, y0 + 3.6, -4.5), (0, x0 - 3.1, y0 + 4.4, -4.35), (1, x0 - 1.9, y0 + 5.4, -4.3), (2, x0 - 1.1, y0 + 6.9, -4.4), (3, x0 - 1.3, y0 + 8.8, -4.7), (4, x0 - 2.3, y0 + 10.3, -5.2), (5, x0 - 4.0, y0 + 11.4, -6.0), (7, x0 - 7.0, y0 + 12.2, -7.6)])      # across his bow, then away under the ice
+    pal = [swimmer("seal", seal, fog, tint, se, n, rate=.50, roll=lambda t: .12 * np.sin(.9 * t))]
+    pal[0].go = curious(pal[0], lambda t: float(smooth(4.2, 3.0, t)))
     ways, t0, t1 = [], [], []
     for i in range(6):                                                      # the first ones shoot past him
         s = 2.35 + .27 * i; x = (-1.9, 1.6, -.5, 2.9, .6, -2.9)[i]; tp = s + 1.55; q = path(tp); o = ((-1.7, -.2), (1.5, .5), (-.55, 1.35), (2.5, -.7), (.9, -1.5), (-2.8, .9))[i]
         ways.append(through([(s - .25, x - .1, 14.9, .55), (s, x, 14.1, -.3), (s + .55, lerp(x, q[0] + o[0], .35), 12.6, -2.6), (s + 1.1, lerp(x, q[0] + o[0], .8), lerp(12.6, q[1], .62), q[2] + o[1] + .5),
                              (tp, q[0] + o[0], q[1], q[2] + o[1]), (tp + .8, q[0] + o[0] * 1.5, q[1] - 2.9, q[2] + o[1] + .2), (tp + 2, q[0] + o[0] * 2.2, q[1] - 7, q[2] + o[1] + .8)])); t0.append(s - .05); t1.append(s + 3.6)
     for i in range(7):                                                      # the others lead the way along the iceberg and out
-        s = 3.3 + .33 * i; x = r.uniform(-2.6, 3.2); a = i * 2.4; pts = [(s - .25, x, 13.6, .55), (s, x, 14.1, -.3), (s + .6, x - .2, 15.6, -2.5)]
+        s = 3.3 + .33 * i; x = -2.7 + .98 * (i * 3 % 7); a = i * 2.4; pts = [(s - .25, x, 13.6, .55), (s, x, 14.1, -.3), (s + .6, x - .2, 15.6, -2.5)]
         for t in np.arange(s + 1.9, 12.6, 1.15):
             ah = lerp(5.0, 5.6, smooth(5, 9, t)) + 1.5 * np.sin(1.1 * t + a); R_ = .9 + .8 * np.sin(.7 * t + 2 * a)
             pts.append((t, path(t)[0] + .5 + R_ * 1.5 * np.cos(a + .55 * t) + .8 * (t < 10), path(t)[1] + ah, max(-9.5, path(t)[2] + .6 + R_ * np.sin(a + .55 * t) + .5 * smooth(9, 12, t))))
         e = 13.25 + .26 * i; ang = a; pts += [(e, ice.HOLE[0] + 2.6 * np.cos(ang), ice.HOLE[1] - .6 + 2.0 * np.sin(ang), -3.9), (e + .8, ice.HOLE[0] + 2.0 * np.cos(ang + .8), ice.HOLE[1] + .4 + 1.8 * np.sin(ang + .8), -1.5), (e + 1.25, ice.HOLE[0] + 1.9 * np.cos(ang + 1), ice.HOLE[1] + .6 + 1.7 * np.sin(ang + 1), .9)]
         ways.append(through(pts)); t0.append(s - .05); t1.append(min(e + 1.2, T))
+    ways = apart(ways, [(se, 1.75)], T)
     for i, w in enumerate(ways):
         pal.append(swimmer(f"penguin{i}", penguin, fog, tint, w, n, rate=1.3 + .12 * np.sin(i * 3), roll=lambda t, i=i: .30 * np.sin(1.3 * t + i * 2), phase=i * .37, scale=.96 + .03 * (i % 3), lod=0 if i < 6 else 1))
     bub = [Trail("trailA", fog, ways[:6], t0[:6], t1[:6], 1500, 2.4, 3), Trail("trailB", fog, ways[6:], t0[6:], t1[6:], 1700, 1.8, 4)]
@@ -436,10 +464,11 @@ def plunge(n):
         return look_matrix(path(t) + [0, 0, b], rel_dir(lerp(.04, .70, smooth(.4, 2.4, t)), lerp(-.42, .14, smooth(0, 1.7, t)) + .10 * smooth(2.4, 4.0, t) + p), .30 * np.exp(-t * 1.7) + r_)
     c = camera(cam, n, 19)
     ways = []
-    for i, (dx, dy, dz) in enumerate(((1.5, 3.2, -.5), (2.6, 4.3, .5), (.2, 4.9, .9), (3.6, 5.6, -.2), (1.4, 6.4, -1.1), (-1.6, 5.4, .1), (2.9, 7.6, 1.0))):
+    for i, (dx, dy, dz) in enumerate(((1.5, 3.2, -.5), (2.6, 4.3, .5), (.2, 4.9, .9), (3.6, 5.6, -.2), (1.4, 6.4, -1.1), (-.7, 7.4, .5), (2.9, 7.6, 1.0))):
         ways.append(lambda t, i=i, dx=dx, dy=dy, dz=dz: path(max(t, .0)) * [1, 1, 0] + [0, 0, -4.9 + .0 * t] + np.array([dx + .30 * np.sin(.9 * t + i), dy + .45 * np.sin(.7 * t + 2 * i) + .12 * t, dz * (1 + .2 * np.sin(t + i)) + .05 * t]) + (np.array([0, 2.3, 0]) * min(t, 0)))
     pal = [swimmer(f"penguin{i}", penguin, fog, tint, w, n, rate=1.25 + .1 * np.sin(i * 3), roll=lambda t, i=i: .22 * np.sin(1.2 * t + i * 2), phase=i * .41, lod=0 if i < 4 else 1) for i, w in enumerate(ways)]
-    pal.append(swimmer("seal", seal, fog, tint, lambda t: np.array([x0 - 3.3 + .25 * t, y0 + 6.5 + 1.5 * t, -4.4 - .1 * t]), n, rate=.5, roll=lambda t: .5 * np.sin(.7 * t)))
+    pal.append(swimmer("seal", seal, fog, tint, through([(-1, x0 - 4.4, y0 + 4.6, -5.7), (0, x0 - 2.5, y0 + 5.6, -5.8), (1, x0 - .6, y0 + 7.0, -5.9), (2, x0 + 1.4, y0 + 8.8, -5.9), (3, x0 + 3.2, y0 + 11.0, -5.9), (4, x0 + 5.2, y0 + 13.3, -5.9), (6, x0 + 9.4, y0 + 18.0, -6.0)]), n, rate=.5, roll=lambda t: .12 * np.sin(.9 * t)))
+    pal[-1].go = curious(pal[-1], lambda t: float(smooth(3.0, 1.8, t)))
     light_animals([a.o for a in pal], 4.5, LOW_SUN)
     trail = Trail("trail", fog, ways, [-1.0] * len(ways), [n / FPS] * len(ways), 1300, 1.5, 7)
     r = np.random.default_rng(9)

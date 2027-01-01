@@ -249,7 +249,7 @@ class Creature:
         rest_attr(self.o, self.P)
         self.o.scale = (scale,) * 3
         self.fur = Fur(self, fur, fur_mat or mat, seed, fur_width) if fur else None
-        self.whiskers = Whiskers(self) if fur and hasattr(spec, "WHISKERS") else None
+        self.whiskers = Whiskers(self) if (fur or getattr(spec, "SET", "") == "water") and lod == 0 and hasattr(spec, "WHISKERS") else None
         self.eyes = []
         if getattr(spec, "EYES", None):
             em = eye_mat or eyeball_material()
