@@ -43,7 +43,8 @@ venv/bin/python orca_reef_film/make_film.py reef.mp4      # about 2 h 20 on 4 co
 
 The orca under the Antarctic pack ice. One unbroken take: a seal at his side, emperor penguins diving in through a
 crack of light, the blue wall of a drowned iceberg, a humpback whale passing below, then up to the one opening.
-He leaps alone in front of icebergs and penguins in the low sun, and goes home under the ice. The music is a winter waltz.
+He leaps alone in front of icebergs and penguins in the low sun, and goes home under the ice. His family (a mother, her calf and a bull) swims with him on the way
+and waits for him after the leap. The song is the one from the reef film.
 
 ```bash
 venv/bin/python orca_ice_film/make_film.py ice.mp4      # several hours on 4 cores; stop and restart as you like
