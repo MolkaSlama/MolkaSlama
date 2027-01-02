@@ -171,6 +171,24 @@ def through(points):
     return lambda t: f(t) if q[0, 0] <= t <= q[-1, 0] else (f(q[0, 0]) + v0 * (t - q[0, 0]) if t < q[0, 0] else f(q[-1, 0]) + v1 * (t - q[-1, 0]))
 
 
+def family(fog, tint, n, members):
+    """His family: members = [(name, length, male, tail beats per second, way)]."""
+    skin = orca_material(fog, tint); out = []
+    for i, (name, L, male, rate, way) in enumerate(members):
+        a = Orca(name, skin, L, male, 1.3 * i + .6, rate, .055 if L > 4 else .064, 1 if male else 0, fog=fog)
+        bake(a.o, lambda f, w=way, i=i: body_matrix(w(f / FPS), np.array(w(f / FPS + .1)) - np.array(w(f / FPS - .1)), .10 * np.sin(.8 * f / FPS + 2 * i)), n)
+        a.go = a.pose; out.append(a)
+    light_animals([a.o for a in out], 9.0, LOW_SUN)
+    return out
+
+
+def along(way, L, keep):
+    """A long body as a row of points that others stay away from."""
+    def at(t, s):
+        d = np.array(way(t + .1)) - np.array(way(t - .1)); return np.array(way(t)) + s * L * d / (np.linalg.norm(d) + 1e-9)
+    return [(lambda t, s=s: at(t, s), keep) for s in (-.50, -.32, -.14, .04, .22, .38)]
+
+
 # ================================================================== 2  UNDER THE ICE
 def swim(n):
     """One unbroken take, one place: a seal at his side below the ice, penguins diving in through a crack,
@@ -214,13 +232,19 @@ def swim(n):
             pts.append((t, path(t)[0] + .5 + R_ * 1.5 * np.cos(a + .55 * t) + .8 * (t < 10), path(t)[1] + ah, max(-9.5, path(t)[2] + .6 + R_ * np.sin(a + .55 * t) + .5 * smooth(9, 12, t))))
         e = 13.25 + .26 * i; ang = a; pts += [(e, ice.HOLE[0] + 2.6 * np.cos(ang), ice.HOLE[1] - .6 + 2.0 * np.sin(ang), -3.9), (e + .8, ice.HOLE[0] + 2.0 * np.cos(ang + .8), ice.HOLE[1] + .4 + 1.8 * np.sin(ang + .8), -1.5), (e + 1.25, ice.HOLE[0] + 1.9 * np.cos(ang + 1), ice.HOLE[1] + .6 + 1.7 * np.sin(ang + 1), .9)]
         ways.append(through(pts)); t0.append(s - .05); t1.append(min(e + 1.2, T))
-    ways = apart(ways, [(se, 1.75)], T)
+    # his family comes up from behind on the right, swims beside him over the whale and glides on below the ice
+    by = lambda pts, end: through([(t, *(path(t) + o)) for t, *o in pts] + [(t, *(path(12.4) + o)) for t, *o in end])
+    kin = [("mother", 6.3, False, .55, by([(7.6, 7.4, -3.5, .2), (9.0, 5.9, 2.4, -.5), (10.4, 5.0, 6.0, -2.1), (11.5, 4.9, 8.6, -3.5), (12.4, 5.3, 10.9, -3.5)], [(14.0, 6.6, 15.8, -2.9), (16.5, 9.2, 23.0, -2.4)])),
+           ("calf", 3.0, False, .85, by([(8.0, 5.2, -3.2, -.3), (9.3, 3.9, 1.9, -1.0), (10.5, 3.2, 4.7, -2.7), (11.5, 3.1, 6.7, -4.1), (12.4, 3.5, 9.0, -4.2)], [(14.0, 4.5, 14.0, -3.8), (16.5, 6.4, 21.5, -3.4)])),
+           ("bull", 7.6, True, .48, by([(8.0, 12.5, -1.0, .6), (9.5, 10.4, 5.2, .2), (11.0, 9.2, 10.2, -2.2), (12.4, 9.2, 14.4, -3.6)], [(14.0, 10.2, 19.0, -3.4), (16.5, 12.4, 26.0, -2.6)]))]
+    ways = apart(ways, [(se, 1.75)] + [q for k in kin for q in along(k[4], k[1], 1.0 + .13 * k[1])], T)
     for i, w in enumerate(ways):
         pal.append(swimmer(f"penguin{i}", penguin, fog, tint, w, n, rate=1.3 + .12 * np.sin(i * 3), roll=lambda t, i=i: .30 * np.sin(1.3 * t + i * 2), phase=i * .37, scale=.96 + .03 * (i % 3), lod=0 if i < 6 else 1))
     bub = [Trail("trailA", fog, ways[:6], t0[:6], t1[:6], 1500, 2.4, 3), Trail("trailB", fog, ways[6:], t0[6:], t1[6:], 1700, 1.8, 4)]
     W0 = path(11.9) + [2.2, 8.6, -7.4]; wh = lambda t: W0 + np.array([-1.25, .95, .13]) * (t - 11.9)
     pal.append(swimmer("whale", humpback, fog, tint, wh, n, roll=lambda t: .10, phase=2.0))
     light_animals([a.o for a in pal[:-1]], 4.0, LOW_SUN); light_animals([pal[-1].o], 15.0, LOW_SUN, side=.14)
+    pal += family(fog, tint, n, kin)
     # ---- bubbles hanging in the column
     B = 2600
     bb = Blobs("bub", B, bubble_material(fog), 2)
@@ -449,9 +473,9 @@ def breach(n):
     return update, dict(samples=24, rays=None, sun=AIR_SUN, spray=True)
 
 
-# ================================================================== 4  BACK UNDER, WITH THE MANTA
+# ================================================================== 4  BACK UNDER, HIS FAMILY IS WAITING
 def plunge(n):
-    """Bubbles, and as they clear the penguins are there: they swim on together towards the next light."""
+    """Bubbles, and as they clear the penguins are there, then his family: they swim on together towards the next light."""
     fog, tint, sea, gobo = open_water(ICE, .036, sun_e=36, amp=.20, seed=2, fill=1.05, sun=LOW_SUN)
     x0, y0 = ice.HOLE + [0, 1.6]
     ice.ceiling(fog, tint, (38, 70), .10); ice.berg(fog, tint)
@@ -466,10 +490,17 @@ def plunge(n):
     ways = []
     for i, (dx, dy, dz) in enumerate(((1.5, 3.2, -.5), (2.6, 4.3, .5), (.2, 4.9, .9), (3.6, 5.6, -.2), (1.4, 6.4, -1.1), (-.7, 7.4, .5), (2.9, 7.6, 1.0))):
         ways.append(lambda t, i=i, dx=dx, dy=dy, dz=dz: path(max(t, .0)) * [1, 1, 0] + [0, 0, -4.9 + .0 * t] + np.array([dx + .30 * np.sin(.9 * t + i), dy + .45 * np.sin(.7 * t + 2 * i) + .12 * t, dz * (1 + .2 * np.sin(t + i)) + .05 * t]) + (np.array([0, 2.3, 0]) * min(t, 0)))
+    # his family has waited for him: they come in from the right and swim on with him
+    by = lambda pts: through([(t, *(path(t) * [1, 1, 0] + [0, 0, -4.9] + o)) for t, *o in pts])
+    kin = [("mother", 6.3, False, .55, by([(-.5, 11.5, 2.2, -1.6), (1, 9.0, 3.4, -1.2), (2.5, 7.3, 4.6, -.7), (4, 6.4, 5.8, -.4), (5.5, 6.0, 7.0, -.3)])),
+           ("calf", 3.0, False, .85, by([(-.5, 8.5, 4.2, -1.0), (1, 6.8, 5.9, -.8), (2.5, 5.4, 7.5, -.4), (4, 4.5, 8.6, -.2), (5.5, 4.2, 9.4, -.1)])),
+           ("bull", 7.6, True, .48, by([(-.5, 16.5, 8.5, .1), (1, 14.2, 10.4, .1), (2.5, 12.3, 12.4, .2), (4, 11.0, 14.4, .3), (5.5, 10.2, 16.2, .3)]))]
+    ways = apart(ways, [q for k in kin for q in along(k[4], k[1], 1.0 + .13 * k[1])], n / FPS)
     pal = [swimmer(f"penguin{i}", penguin, fog, tint, w, n, rate=1.25 + .1 * np.sin(i * 3), roll=lambda t, i=i: .22 * np.sin(1.2 * t + i * 2), phase=i * .41, lod=0 if i < 4 else 1) for i, w in enumerate(ways)]
     pal.append(swimmer("seal", seal, fog, tint, through([(-1, x0 - 4.4, y0 + 4.6, -5.7), (0, x0 - 2.5, y0 + 5.6, -5.8), (1, x0 - .6, y0 + 7.0, -5.9), (2, x0 + 1.4, y0 + 8.8, -5.9), (3, x0 + 3.2, y0 + 11.0, -5.9), (4, x0 + 5.2, y0 + 13.3, -5.9), (6, x0 + 9.4, y0 + 18.0, -6.0)]), n, rate=.5, roll=lambda t: .12 * np.sin(.9 * t)))
     pal[-1].go = curious(pal[-1], lambda t: float(smooth(3.0, 1.8, t)))
     light_animals([a.o for a in pal], 4.5, LOW_SUN)
+    pal += family(fog, tint, n, kin)
     trail = Trail("trail", fog, ways, [-1.0] * len(ways), [n / FPS] * len(ways), 1300, 1.5, 7)
     r = np.random.default_rng(9)
     M, K = 15000, 1500                                     # the K largest are finely tessellated

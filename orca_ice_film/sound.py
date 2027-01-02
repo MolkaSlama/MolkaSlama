@@ -44,8 +44,10 @@ def compose():
     B = orca_call([(0, 360), (.25, 560), (.7, 500), (.86, 900), (1, 420)], 1.35, harm=22, pulse=42, bright=.8)
     W = orca_call([(0, 900), (.4, 1500), (.65, 1300), (1, 2100)], .9, harm=5, bright=1.2)
     H = orca_call([(0, 520), (.35, 700), (.7, 640), (1, 470)], 1.7, harm=4, bright=.6, vib=3.5)        # long, low and calm: he is home
-    # he is alone: a few soft calls that echo under the ice
-    for x, at, g, p in ((M, .55, .13, .1), (W, 9.9, .12, .1), (C, WHALE + 2.0, .12, .0), (H, pl + 1.9, .15, -.3)):
+    # he calls, and his family answers from the right; after the leap they greet him
+    sw_ = T0["swim"]
+    for x, at, g, p in ((M, .55, .13, .1), (H, sw_ + 7.3, .09, 0), (M, sw_ + 8.7, .15, .7), (C, sw_ + 9.7, .13, .6), (B, sw_ + 10.5, .10, .8), (C, WHALE + 1.3, .08, .3),
+                        (M, pl + 1.5, .14, .6), (C, pl + 2.5, .12, .4), (H, pl + 3.1, .13, -.1)):
         dry.add(x, at, g, p)
     # --- the seal: a long falling trill, like a signal from space
     d = 2.3; u_ = tt(d); k_ = u_ / d
